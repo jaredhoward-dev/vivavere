@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: terraform fmt + validate + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: '1.15.0'
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        working-directory: infra
+        run: terraform fmt -check -diff -recursive
+
+      # Terraform 1.15+ `validate` checks the partial `backend "s3"` block's
+      # required arguments, so point it at the local backend for this job.
+      # The file is gitignored — committed, it would switch applies to local state.
+      - name: backend override for validate
+        working-directory: infra
+        run: printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+
+      - name: terraform init (backend=false)
+        working-directory: infra
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        working-directory: infra
+        run: terraform validate
+
+      # Plan-only tests against mocked providers — no AWS credentials.
+      - name: terraform test
+        working-directory: infra
+        run: terraform test
+
+  # TruffleHog secret scan (secret-scan.yml, which also runs the weekly
+  # full-history sweep). Called so a verified or unknown finding fails the gate.
+  secret-scan:
+    name: Secret scan (trufflehog)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/secret-scan.yml
+
+  # The one check branch protection requires. Add a new job's id to `needs`
+  # to gate merges on it; the protection config never changes.
+  ci-gate:
+    name: CI gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [terraform, secret-scan]
+    steps:
+      - name: Require every upstream job to have passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS_JSON"
+          bad=$(echo "$NEEDS_JSON" | jq -r \
+            'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')
+          if [ -n "$bad" ]; then
+            echo "::error::CI gate failing — upstream jobs did not pass:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "All upstream jobs passed."
