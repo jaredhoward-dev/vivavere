@@ -1,9 +1,88 @@
 # Vivavere
 
-Home of `vivavere.com`. For now this repo only holds the infrastructure for the
-domain and its email (`contact@vivavere.com`, hosted on Migadu) — see
-[`infra/README.md`](infra/README.md).
+The Viva Vere website and the infrastructure for `vivavere.com`.
+
+Viva Vere is a nutrition coaching business. This repo holds two things:
+
+- **The website**, at the repo root: a static site built with SvelteKit,
+  Svelte 5 and Tailwind CSS v4. Every page is prerendered to plain files in
+  `build/`. There is no server, no database and no third-party script, font or
+  tracker.
+- **The infrastructure**, in `infra/`: Terraform for the domain registration
+  settings, the mail DNS for `contact@vivavere.com` (hosted on Migadu), and the
+  site's hosting (a private S3 bucket behind CloudFront).
 
 This repo is **public**. Nothing secret or account-specific is committed here:
-operator config (`prod.tfvars.sops`, the bootstrap record) and any future secrets
-live in the private `jaredhoward-dev/infra-secrets` repo under `vivavere/`.
+operator config (`prod.tfvars.sops`, the bootstrap record) and any future
+secrets live in the private `jaredhoward-dev/infra-secrets` repo under
+`vivavere/`. Values the deploy needs (role, bucket, distribution) are GitHub
+Actions variables, not files.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/` | The site. `src/lib/site.ts` holds all the copy and data; `src/lib/components/` the sections; `src/routes/` the pages (`/`, `/privacy/`, `/disclaimer/`). |
+| `static/` | Files copied to the site as they are: icons, the social card, `robots.txt`, the web manifest. |
+| `brand/` | SVG sources for the logo, icon and social card. `scripts/build_brand.sh` regenerates the exports in `static/` from them. |
+| `scripts/` | The brand export script and a check on `package.json`'s script layout. |
+| `infra/` | Terraform. See [`infra/README.md`](infra/README.md). |
+| `docs/` | [`run-locally.md`](docs/run-locally.md) and [`deploy.md`](docs/deploy.md). |
+| `.github/` | CI, the deploy workflow, the secret scan and Dependabot. |
+
+## Quick start
+
+Needs Node 22 or newer. pnpm comes from Corepack at the version `package.json`
+pins.
+
+```
+corepack enable
+```
+
+```
+pnpm install
+```
+
+```
+pnpm dev
+```
+
+The dev server is at http://localhost:7780. More in
+[`docs/run-locally.md`](docs/run-locally.md).
+
+Before opening a PR:
+
+```
+pnpm check && pnpm test:scripts && pnpm test && pnpm build
+```
+
+## How the site gets deployed
+
+Merging to `main` does not change the live site. Publishing a GitHub Release
+does: the deploy workflow builds the site at the release's tag, syncs `build/`
+to the S3 bucket and invalidates CloudFront. The same workflow can be run by
+hand, which is also how an earlier release is put back. Steps, one-time setup
+and rollback are in [`docs/deploy.md`](docs/deploy.md).
+
+## CI
+
+Every PR and every push to `main` runs `.github/workflows/ci.yml`:
+
+- `site`: install, `pnpm check`, `pnpm test:scripts`, `pnpm test`,
+  `pnpm build`, then a check that the built files reference no third-party
+  font or CDN host.
+- `terraform`: `fmt`, `validate` and the plan-only tests in `infra/tests/`.
+- `secret-scan`: TruffleHog over the change.
+
+`CI gate` passes only when all of them do. It is the one required check.
+
+## Pointers
+
+- Changing copy, prices or programs: `src/lib/site.ts`. `src/lib/site.test.ts`
+  fails the build if the copy makes a clinical or scientific claim.
+- Changing `/privacy/` or `/disclaimer/`: the owner reviews the text first.
+- Adding anything that loads from another host (a font, an embed, analytics):
+  update `/privacy/` first, and expect the CloudFront content security policy
+  in `infra/site.tf` to block it until that is changed too.
+- Infrastructure, mail and bring-up order: [`infra/README.md`](infra/README.md).
+- Contact: `contact@vivavere.com`.

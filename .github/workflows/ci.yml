@@ -53,6 +53,60 @@ jobs:
         working-directory: infra
         run: terraform test
 
+  # The website: the same install, checks and build deploy.yml runs at release
+  # time, so a broken build is caught on the PR and not when a release is cut.
+  # No `paths:` filter anywhere in this workflow: `CI gate` is the one required
+  # check, and a filtered-out workflow would leave it missing on the PR.
+  site:
+    name: site check + test + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version comes from the `packageManager` field in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: pnpm check
+        run: pnpm check
+
+      - name: pnpm test:scripts
+        run: pnpm test:scripts
+
+      - name: pnpm test
+        run: pnpm test
+
+      - name: pnpm build
+        run: pnpm build
+
+      # The CloudFront viewer-request function (www redirect, index.html
+      # rewrite) has no other runtime check before it is applied.
+      - name: CloudFront function tests
+        run: node --test infra/functions/viewer-request.test.mjs
+
+      # The site is first-party only: fonts are self-hosted and nothing loads
+      # from a CDN (CLAUDE.md § Website). A hit here means the built pages
+      # would make a third-party request.
+      - name: built site makes no third-party requests
+        run: |
+          test -f build/index.html || { echo "::error::build/index.html is missing: the build produced no site."; exit 1; }
+          test -f build/404.html || { echo "::error::build/404.html is missing: CloudFront serves it for unknown paths (infra/site.tf)."; exit 1; }
+          if grep -rInE 'fonts\.googleapis|fonts\.gstatic|cdn\.tailwindcss' build/; then
+            echo "::error::The built site references a third-party host (matches above). Self-host it, or remove it."
+            exit 1
+          fi
+          echo "No third-party font or CDN references in build/."
+
   # TruffleHog secret scan (secret-scan.yml, which also runs the weekly
   # full-history sweep). Called so a verified or unknown finding fails the gate.
   secret-scan:
@@ -67,7 +121,7 @@ jobs:
     name: CI gate
     runs-on: ubuntu-latest
     if: always()
-    needs: [terraform, secret-scan]
+    needs: [terraform, site, secret-scan]
     steps:
       - name: Require every upstream job to have passed
         env:
