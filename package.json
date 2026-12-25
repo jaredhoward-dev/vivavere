@@ -7,16 +7,19 @@
   },
   "description": "Viva Vere website at vivavere.com: a SvelteKit static site (full prerender) styled with Tailwind CSS.",
   "scripts": {
-    "//-- dev --": "SvelteKit dev server (http://localhost:7780) and a static preview (http://localhost:8880) of the built site.",
+    "//-- setup --": "Runs on every `pnpm install`: points git at the repo's hooks in .githooks/ (scripts/git-hooks/install.mjs; does nothing in CI or outside a git checkout).",
+    "prepare": "node scripts/git-hooks/install.mjs",
+    "//-- dev --": "SvelteKit dev server (http://localhost:7780).",
     "dev": "vite dev --port 7780",
+    "//-- preview --": "Static preview (http://localhost:8880) of the built site; run `pnpm build` first.",
     "preview": "vite preview --port 8880",
     "//-- build --": "Production static build → ./build (adapter-static, full prerender). Fonts are self-hosted from @fontsource; the built site makes no third-party requests.",
     "build": "vite build",
     "//-- check --": "Type + Svelte diagnostics. svelte-kit sync first so generated types (.svelte-kit/) exist.",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts); test:scripts validates this file's script layout (scripts/check_root_scripts.mjs); test:build checks the built site in ./build (head tags, internal links and anchors, sitemap, no third-party requests) and needs `pnpm build` first (scripts/check_build.mjs).",
+    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts); test:scripts validates this file's script layout (scripts/ci-guards/root-scripts.mjs); test:build checks the built site in ./build (head tags, internal links and anchors, sitemap, no third-party requests) and needs `pnpm build` first (scripts/check_build.mjs).",
     "test": "vitest run",
-    "test:scripts": "node scripts/check_root_scripts.mjs",
+    "test:scripts": "node scripts/ci-guards/root-scripts.mjs",
     "test:build": "node scripts/check_build.mjs"
   },
   "devDependencies": {

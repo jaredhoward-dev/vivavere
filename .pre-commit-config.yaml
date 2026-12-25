@@ -1,0 +1,65 @@
+# No `pre-commit install`: scripts/git-hooks/install.mjs (the root `prepare`
+# script) sets core.hooksPath to .githooks/, which `pre-commit install` refuses,
+# and .githooks/pre-commit and commit-msg run these hooks whenever the
+# pre-commit framework is installed.
+# Manual run: pre-commit run --all-files
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+        name: gitleaks (scan staged changes for secrets)
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      # The two hooks below REWRITE files. Byte-exact fixtures (files whose
+      # line endings, trailing blanks or missing final newline are the
+      # point: recorded protocol payloads, legacy-format samples, golden
+      # files) must be kept out of them, or `pre-commit install` silently
+      # corrupts the fixtures on the next commit that touches them.
+      #
+      # Fill in the regex ONCE, on the anchor (`&byte_exact`); the second
+      # hook reuses it. `^$` matches nothing (pre-commit's own default).
+      # Paths are repo-relative, e.g.
+      #   exclude: &byte_exact '^(tests/golden|fixtures/byte-exact)/'
+      # Only these mutating hooks skip them: gitleaks still scans fixtures
+      # (a real secret in a fixture is still a leak).
+      #
+      # Pair it with a `* -text` .gitattributes inside the fixture folder,
+      # so git doesn't normalise the line endings either, and list the
+      # folder in .github/codeql/codeql-config.yml's paths-ignore and the
+      # security-patterns hook's SKIP_GLOBS if those would flag it.
+      #
+      # This file is base-owned, but sync-projects.sh never overwrites a
+      # file a project already has, so a filled-in regex survives; carry it
+      # over by hand if you ever re-take this file from base.
+      - id: end-of-file-fixer
+        exclude: &byte_exact '^$'
+      - id: trailing-whitespace
+        exclude: *byte_exact
+        args: ["--markdown-linebreak-ext=md"]
+      - id: check-yaml
+      - id: check-json
+
+  # No client-identifying term enters the repo. The term list lives outside it
+  # (../<secrets-repo>/<project-slug>/client-terms.txt); without it these hooks
+  # are no-ops. .githooks/ runs the guard itself first and skips these two, so
+  # they matter for a bare `pre-commit run`.
+  - repo: local
+    hooks:
+      - id: client-terms
+        name: client terms (staged changes)
+        entry: node scripts/ci-guards/check_client_terms.mjs --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: client-terms-message
+        name: client terms (commit message)
+        entry: node scripts/ci-guards/check_client_terms.mjs --message
+        language: system
+        stages: [commit-msg]

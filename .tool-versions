@@ -1,0 +1,17 @@
+# Toolchain versions for asdf / mise.
+#
+# Run `asdf install` (or `mise install`) in this directory to materialise
+# the uncommented entries. The format is `<plugin> <version>` per line.
+#
+# Keep each line equal to the pin the repo actually enforces and update both
+# in the same commit: Node is `node-version` in .github/workflows/ci.yml and
+# deploy.yml (and `engines.node` in package.json); Terraform is
+# `terraform_version` in ci.yml's `terraform` job. pnpm is not listed: its
+# one pin is `packageManager` in package.json, which Corepack reads.
+#
+# Terraform is commented because tfenv usually manages it on a workstation,
+# and asdf would install a second copy; the line still records the version.
+
+nodejs 22
+
+# terraform 1.15.0

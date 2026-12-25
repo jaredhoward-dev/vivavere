@@ -1,0 +1,97 @@
+name: Terraform
+
+# Trivy config scan of the Terraform in infra/ for known-bad patterns (public
+# buckets, `Action: *`, open ingress, unencrypted storage). Advisory
+# (exit-code 0): HIGH/CRITICAL findings go to the Security tab (code scanning,
+# category `trivy-iac`), and the job fails only when the scan itself breaks.
+#
+# The rest of the Terraform checks are NOT here. `terraform fmt -check`,
+# `validate` and the mocked-provider `terraform test` are ci.yml's `terraform`
+# job, which runs on every PR and feeds the required `CI gate`. This file adds
+# only the scan that job does not do, so nothing runs twice.
+#
+# Standalone and path-filtered on purpose: it is not the required check, so a
+# PR that does not touch infra/ needs no result from it. Do not add a job
+# named `CI gate` here, and do not put `paths:` on ci.yml.
+#
+# An accepted finding carries a `#trivy:ignore:<ID>` comment with the reason
+# beside the resource in infra/. Making the scan blocking is a merge-gate
+# change: add `trivy-iac` to a code-scanning merge ruleset once the baseline
+# is clean, not a `needs:` in ci.yml.
+#
+# There is deliberately no credentialed `terraform plan`: the only role CI
+# can assume is the deploy role, which is limited to the `release`
+# environment and to the site bucket. The real plan stays an operator step.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/terraform.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/terraform.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-iac:
+    name: Trivy IaC scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the tree to scan
+      actions: read # upload-sarif reads the run's metadata
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # From the repo root, not infra/: SARIF paths are relative to scan-ref,
+      # and code scanning can't place `main.tf` (it needs `infra/main.tf`).
+      - name: Trivy config scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          # The action's default Trivy is older than the checks bundle wants:
+          # it skips any check needing a newer Trivy (the log's "Module will be
+          # skipped" WARN). Bump when that WARN comes back.
+          version: v0.76.0
+          scan-type: config
+          scan-ref: .
+          format: sarif
+          output: trivy-iac.sarif
+          severity: CRITICAL,HIGH
+          # Without this, `severity` filters the table output only and SARIF carries every level.
+          limit-severities-for-sarif: true
+          exit-code: '0'
+
+      - name: Summarise findings
+        run: |
+          set -euo pipefail
+          count=$(jq '[.runs[].results[]] | length' trivy-iac.sarif)
+          {
+            echo "## Trivy IaC (HIGH/CRITICAL, advisory)"
+            echo ""
+            echo "${count} finding(s). Full detail: Security > Code scanning, category \`trivy-iac\`."
+            echo ""
+            jq -r '.runs[].results[] | "- `\(.ruleId)` \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine // "?") \(.message.text | split("\n")[0])"' trivy-iac.sarif
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A fork PR's token cannot upload SARIF; the summary above still shows
+      # its findings.
+      - name: Upload Trivy IaC SARIF
+        if: ${{ github.event.pull_request.head.repo.fork != true }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac

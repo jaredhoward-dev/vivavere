@@ -76,6 +76,30 @@ Every PR and every push to `main` runs `.github/workflows/ci.yml`:
 
 `CI gate` passes only when all of them do. It is the one required check.
 
+## Other automation
+
+None of these is a required check. The scanners are advisory: their findings
+go to the Security tab (code scanning) and do not block a merge on their own.
+
+| Workflow | When | What |
+|---|---|---|
+| `security.yml` | PR, push to `main`, weekly | CodeQL over the JavaScript/TypeScript and the workflows |
+| `supply-chain-scan.yml` | PR, push to `main`, weekly | zizmor (workflow security) and osv-scanner (the lockfile) |
+| `terraform.yml` | a change under `infra/` | Trivy scan of the Terraform |
+| `scorecard.yml` | push to `main`, weekly | OpenSSF Scorecard |
+| `audit.yml` | weekly | `pnpm audit`; keeps a `dependency-audit` issue open while there are findings |
+| `secret-scan-sweep.yml` | weekly | TruffleHog over the whole history; opens a `secret-scan` issue if it fails |
+| `pr-title-lint.yml` | PR | The title is a conventional commit (`type(scope): subject`) |
+| `pr-mergeable.yml` | PR, push to `main` | Says so when a PR conflicts, because `ci.yml` does not run on it then |
+| `labeler.yml` | PR | `area:*` labels from the changed paths (`.github/labeler.yml`) |
+| `issue-progress.yml` | PR | Labels and ticks the issues named in a PR's `## Issues` section |
+| `dependabot-auto-merge.yml` | Dependabot PR | Queues minor and patch npm and Terraform bumps to merge once `CI gate` is green; off until auto-merge is enabled on the repository |
+| `claude.yml` | `@claude` comment | Off until the owner sets its variable and secret |
+
+How to contribute is in [`CONTRIBUTING.md`](CONTRIBUTING.md), where to ask for
+help in [`SUPPORT.md`](SUPPORT.md), and how to report a vulnerability in
+[`SECURITY.md`](SECURITY.md) (privately, never in a public issue).
+
 ## Pointers
 
 - Changing copy, prices or programs: `src/lib/site.ts`. `src/lib/site.test.ts`

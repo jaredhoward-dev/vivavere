@@ -41,3 +41,23 @@ nutrition coaching business's static site) and the Terraform for `vivavere.com`
   then run `bash scripts/build_brand.sh` and commit both.
 - A new CI job goes in `ci-gate`'s `needs`. No `paths:` filters in `ci.yml`:
   `CI gate` is the required check and must report on every PR.
+
+## Repo conventions
+
+Detail and reasons: `CONTRIBUTING.md`.
+
+- `ci.yml` is the only workflow with a job named `CI gate`. Never add a
+  second (a docs-only companion would go green before the real jobs finish).
+- The scanners (`security.yml`, `supply-chain-scan.yml`, `terraform.yml`,
+  `scorecard.yml`) are advisory and stay out of `ci-gate`'s `needs`.
+- PR titles are conventional commits (`type(scope): subject`, lowercase
+  subject, no trailing period); `pr-title-lint.yml` checks them. PRs are
+  squash-merged.
+- A PR body names its issues under `## Issues` (`Fixes #N`, or `Part of #N`
+  plus the exact checkbox lines); `issue-progress.yml` reads it.
+- Workflows: every action pinned to a full SHA with a `# vX.Y.Z` comment,
+  top-level `permissions: contents: read` or `{}`, `persist-credentials: false`
+  on checkouts, a timeout on every job, no `${{ }}` inside `run:`.
+- Repository settings (rulesets, required checks, environments, secrets,
+  variables) are the owner's: put the wanted setting in the PR body.
+- Vulnerabilities are reported privately (`SECURITY.md`), never in an issue.

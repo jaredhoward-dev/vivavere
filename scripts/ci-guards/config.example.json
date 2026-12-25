@@ -1,0 +1,29 @@
+{
+	"//": "Copy to scripts/ci-guards/config.json (project-owned: base never ships it, so a template sync can't overwrite it) and keep only the keys you change. Every key is optional; with no config.json every guard runs on base's defaults. Patterns are JavaScript regex strings (compiled with the u flag). Keys starting // are comments.",
+
+	"claudeTooling": {
+		"//": "check_claude_tooling.mjs. strict=false (the default): template placeholders and cited paths that don't exist are printed as advisory and the run passes; frontmatter problems always fail. Turn strict on once .claude/ is adapted to this repo.",
+		"strict": true,
+		"placeholders": ["<my-placeholder>", "the queue worker"],
+		"pathRoots": ["services", "src"],
+		"ignore": ["^data/private/"]
+	},
+
+	"docLinks": {
+		"//": "check_doc_links.mjs. skip: tree prefixes whose markdown is not read (byte-exact fixtures, vendored docs). knownUnresolvable: links that cannot resolve on disk and are not defects; each must match at least once.",
+		"skip": ["docs/fixtures/byte-exact/"],
+		"knownUnresolvable": [{ "file": "docs/README.md", "target": "../../wiki", "reason": "A github.com-relative link to the repo wiki." }]
+	},
+
+	"clientTerms": {
+		"//": "check_client_terms.mjs. secretsRepo: the folder name of the private secrets repo checked out beside this one (or set $SECRETS_REPO on the machine). project: the folder under it that holds client-terms.txt. Default: the main checkout's folder name. Without a secrets repo or that file the guard is a no-op.",
+		"secretsRepo": "my-secrets-repo",
+		"project": "my-project"
+	},
+
+	"envIsolation": {
+		"//": "env-isolation.mjs. requiredFiles: env files that must be tracked, so a rename can't leave the rules checking nothing. localHosts: extra host names that are local in dev (docker-compose service names). Project rules go in env-isolation.local.mjs (start from the .example).",
+		"requiredFiles": ["backend/.env.development", "frontend/.env.development"],
+		"localHosts": ["db", "mailpit"]
+	}
+}

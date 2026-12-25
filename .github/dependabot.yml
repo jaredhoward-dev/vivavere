@@ -24,7 +24,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     # TypeScript majors are held (currently 6.x, which SvelteKit 3 needs).
     # svelte-check 4.x refuses TypeScript 7, so that bump would take
@@ -52,7 +52,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: "chore(ci)"
+      prefix: "ci"
       include: "scope"
     groups:
       all-actions:
@@ -73,7 +73,7 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: "chore(infra)"
+      prefix: "chore"
       include: "scope"
     groups:
       terraform-providers:

@@ -1,0 +1,118 @@
+name: Security
+
+# Static analysis (SAST) of our own code via CodeQL. Complements .github/workflows/audit.yml
+# (which only catches known CVEs in dependencies). Advisory: it is not in
+# `CI gate`'s needs, and blocks a merge only if the owner adds CodeQL to a
+# code-scanning merge ruleset. CodeQL finds vulnerabilities
+# in code we write — XSS sinks, prototype pollution, SSRF, hard-coded secrets,
+# unsafe deserialisation, etc. — and (separate language) workflow-injection
+# sinks in the GitHub Actions YAML itself. Results land in the repo's
+# Security tab under "Code scanning alerts".
+#
+# Triggers:
+#   - pull_request to main: scan new code before it merges
+#   - push to main: scan post-merge state, refresh the Security-tab baseline
+#   - weekly cron (Sunday 06:00 UTC): catch new CodeQL queries flagging
+#     existing code without waiting for a PR. Offset by ~24h from audit.yml /
+#     secret-scan-sweep / scorecard (Monday 06:00 UTC) so the scans don't compete for
+#     hosted-runner scheduler slots.
+#   - workflow_dispatch: ad-hoc manual runs
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  # Workflow-level grouping cancels both matrix legs together when a new
+  # commit lands on the same ref — that's the desired behaviour
+  # (no point analysing the stale SHA). `matrix.language` can't be
+  # referenced at workflow level (job context only), and per-language
+  # grouping isn't worth the complexity here.
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+# Workflow-level permission is the least-privilege baseline; the analyze
+# job below requests the additional scopes it actually needs. Per
+# Scorecard Token-Permissions guidance: prefer per-job permission blocks
+# over a single elevated top-level set.
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # SARIF upload requires `security-events: write` for the
+      # analyze step to publish findings into the Security tab.
+      security-events: write
+      # `actions: read` is needed by the analyze step's workflow-run
+      # lookup (without it the action errors with "Resource not
+      # accessible by integration" even when analysis itself succeeded).
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # javascript-typescript covers the site (SvelteKit: .ts, .js and
+        # .svelte are picked up automatically), the scripts in scripts/ and
+        # the CloudFront function in infra/functions/.
+        #
+        # actions covers every workflow under .github/workflows/. The query
+        # set flags untrusted-input → shell-script injection (e.g. PR title
+        # interpolated into a `run:` block), unpinned action references,
+        # and a handful of other GHA-specific sinks. Cheap to run — adds
+        # ~30s to the matrix.
+        #
+        # CodeQL has no Terraform language: infra/*.tf is scanned by
+        # terraform.yml's Trivy job instead.
+        language: [javascript-typescript, actions]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Optional, project-owned CodeQL config: what this repo keeps out of
+      # the scan, and why (e.g. `paths-ignore` for byte-exact fixture data
+      # that is never shipped, where an alert could only be "fixed" by
+      # editing a fixture that must not change). Start from
+      # .github/codeql/codeql-config.yml.example. Base doesn't ship the
+      # real file, so this workflow stays base-owned while the exclusions
+      # stay the project's; with no file, `config-file` is empty and CodeQL
+      # runs its defaults.
+      - name: Find the project's CodeQL config
+        id: codeql-config
+        run: |
+          if [ -f .github/codeql/codeql-config.yml ]; then
+            echo "path=./.github/codeql/codeql-config.yml" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          # No compile step — both languages are interpreted. Skips the
+          # autobuild tracer and shaves a few minutes off each run.
+          build-mode: none
+          # security-and-quality is the broadest of the three suites
+          # (security < security-extended < security-and-quality). For a
+          # small codebase the extra noise is manageable and the
+          # maintainability/correctness queries are useful. The `actions`
+          # language only ships a `security-extended` ceiling; CodeQL
+          # silently falls back to that when security-and-quality isn't
+          # available — no per-language branching required.
+          queries: security-and-quality
+          config-file: ${{ steps.codeql-config.outputs.path }}
+
+      - name: Perform analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: '/language:${{ matrix.language }}'

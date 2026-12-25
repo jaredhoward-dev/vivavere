@@ -1,0 +1,65 @@
+# Config for actions/labeler. Each top-level key is a label name; the
+# `changed-files` list is the set of glob patterns that, if matched by any
+# changed file, applies the label.
+#
+# These globs reflect this repo's layout: a SvelteKit static site at the repo
+# root and Terraform in infra/.
+
+"area:site":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/**
+          - vite.config.ts
+          - vitest.config.ts
+          - tsconfig.json
+
+# The legal pages: a change here needs the owner's review before merge
+# (CLAUDE.md § Website).
+"area:legal":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/routes/privacy/**
+          - src/routes/disclaimer/**
+
+"area:brand":
+  - changed-files:
+      - any-glob-to-any-file:
+          - brand/**
+          - static/**
+          - scripts/build_brand.sh
+
+"area:infra":
+  - changed-files:
+      - any-glob-to-any-file:
+          - infra/**
+
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - .githooks/**
+          - .pre-commit-config.yaml
+          - .gitleaks.toml
+          - scripts/ci-guards/**
+          - scripts/git-hooks/**
+
+"area:docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.md"
+          - docs/**
+
+"area:tests":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.test.ts"
+          - "**/*.test.mjs"
+          - "**/*.tftest.hcl"
+
+"area:deps":
+  - changed-files:
+      - any-glob-to-any-file:
+          - package.json
+          - pnpm-lock.yaml
+          - infra/.terraform.lock.hcl
+          - .github/dependabot.yml

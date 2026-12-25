@@ -1,0 +1,38 @@
+// Project rules for the env-isolation guard. Copy to env-isolation.local.mjs
+// (project-owned: base never ships that file, so a template sync can't
+// overwrite it) and keep only the rules that fit your stack.
+//
+// checkEntry gets every KEY=value entry of every tracked `*.env.development`
+// and `*.env.example`, and returns the rules it breaks (strings). Never put
+// the value in a rule: a CI log is as public as the repo.
+//
+// Test your rules in env-isolation.local.test.mjs (project-owned too).
+
+/**
+ * @param {{ file: string, line: number, key: string, value: string, isDev: boolean }} e
+ * @returns {string[]}
+ */
+export function checkEntry({ file, key, value, isDev }) {
+	const out = [];
+
+	// A frontend env file is baked into the public bundle: only PUBLIC_* keys
+	// (SvelteKit's prefix; Vite's is VITE_, Next's NEXT_PUBLIC_).
+	if (file.startsWith('frontend/') && !key.startsWith('PUBLIC_')) {
+		out.push(`${key} is not a PUBLIC_* key; a frontend env file may only hold values that are safe to bake into the public bundle`);
+	}
+
+	if (!isDev) return out;
+
+	// A data source switch stays on its local fallback in a committed default
+	// (CLAUDE.md "Local-first").
+	if (/_SOURCE$/.test(key) && value !== 'local') {
+		out.push(`${key} must be local in a committed dev default (the real source needs credentials)`);
+	}
+
+	// Mail stays on the laptop: console or Mailpit, never a real sender.
+	if (key === 'MAIL_TRANSPORT' && value !== 'console' && value !== 'smtp') {
+		out.push('MAIL_TRANSPORT must be console or smtp (Mailpit) in a committed dev default; a real transport sends real mail');
+	}
+
+	return out;
+}

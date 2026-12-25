@@ -1,0 +1,118 @@
+name: Dependency audit
+
+# Weekly scheduled audit + manual trigger. Runs `pnpm audit` against
+# pnpm-lock.yaml, the one lockfile anything here installs from, and opens an
+# issue if any vulnerabilities at moderate or higher severity are found.
+# Closes the issue automatically when the next clean run completes.
+#
+# Why this beside Dependabot: Dependabot bumps DECLARED dependencies, so a
+# transitive dependency deep under a `^` range is only refreshed by an audit
+# fix. The Terraform providers in infra/ have no audit tool here; Dependabot
+# covers their version bumps and terraform.yml's Trivy scan the configuration.
+on:
+  schedule:
+    # 06:00 UTC every Monday — early enough to land in the inbox before
+    # any work starts, late enough that the cron isn't competing with
+    # peak workflow scheduler load.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # open, update or close the dependency-audit issue
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gh reads GH_TOKEN from the step env; git never needs the token.
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # No `version:`: it reads package.json's `packageManager`, the single
+        # place pnpm's version is declared, and naming both fails the step
+        # (ERR_PNPM_BAD_PM_VERSION).
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          # Nothing is installed (below), so there is nothing to cache.
+          package-manager-cache: false
+
+      # No install and no dependency cache: `pnpm audit` reads the lockfile,
+      # not node_modules, so installing would only run every package's
+      # lifecycle scripts next to an issues-write token, and write a
+      # main-scope cache entry for other workflows to restore.
+      - name: Run pnpm audit
+        id: audit
+        run: |
+          set +e
+          # --audit-level=moderate ignores low/info findings (typically
+          # noise from dev-only deps with no real exposure). The exit
+          # code is non-zero when issues are found at >= the level.
+          pnpm audit --audit-level=moderate --json > audit-pnpm.json
+          code=$?
+          {
+            echo "## Dependency audit findings (moderate or higher)"
+            echo ""
+            echo "### pnpm-lock.yaml (exit $code)"
+            echo '```json'
+            head -c 30000 audit-pnpm.json
+            echo ''
+            echo '```'
+          } > audit-summary.md
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          cat audit-summary.md
+
+      - name: Open or update tracking issue on findings
+        if: steps.audit.outcome == 'success' && steps.audit.outputs.exit_code != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Ensure the label exists. Idempotent — silently no-ops if already
+          # there. Lets the workflow run cleanly on a fresh repo.
+          gh label create dependency-audit --repo "$REPO" \
+            --color FBCA04 \
+            --description "Findings from the scheduled dependency-audit workflow" \
+            2>/dev/null || true
+
+          # Look for an existing open issue tagged "dependency-audit". If
+          # one exists, update its body; otherwise create a new one.
+          existing=$(gh issue list --repo "$REPO" --state open \
+            --label dependency-audit --json number --jq '.[0].number // empty')
+
+          body_file=audit-summary.md
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --repo "$REPO" --body-file "$body_file"
+            gh issue comment "$existing" --repo "$REPO" \
+              --body "Re-detected on $(date -u +%Y-%m-%d). See workflow run $GITHUB_RUN_ID."
+          else
+            gh issue create --repo "$REPO" \
+              --title "Dependency audit: vulnerabilities detected" \
+              --body-file "$body_file" \
+              --label dependency-audit
+          fi
+
+      - name: Close tracking issue on clean run
+        if: steps.audit.outcome == 'success' && steps.audit.outputs.exit_code == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --repo "$REPO" --state open \
+            --label dependency-audit --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" \
+              --comment "Audit clean as of $(date -u +%Y-%m-%d) — closing automatically."
+          fi
