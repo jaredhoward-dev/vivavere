@@ -18,3 +18,13 @@ budget_alert_emails = ["alerts@example.com"]
 # migadu_verification_token = "REPLACE"
 # dmarc_report_email        = "contact@vivavere.com"
 # dmarc_policy              = "none"   # raise to "quarantine" once reports align
+
+# Website hosting (site.tf). The defaults are right for this repository.
+# Set to false if the account already has the GitHub Actions OIDC provider:
+#   aws iam list-open-id-connect-providers --profile vivavere
+# create_github_oidc_provider = true
+# github_repository           = "jaredhoward-dev/vivavere"
+# github_repository_owner_id  = "357177875"
+# github_repository_id        = "1400885769"
+# github_deploy_environment   = "release"
+# site_noncurrent_version_days = 30
