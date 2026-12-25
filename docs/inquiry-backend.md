@@ -5,7 +5,10 @@ the design relies on. Every fact below names its source and was checked on
 2026-12-25. Prices, quotas and sender rules change: check the source again
 before relying on a number.
 
-This describes the design. The code is in `api/` and `infra/`.
+This describes the design, and [As built](#as-built) says where the code
+settled on something more specific. The code is in `api/` and `infra/`; how
+CloudFront passes a request to the function is in
+[`infra/README.md` § Booking inquiries](../infra/README.md#booking-inquiries).
 
 ## What was chosen
 
@@ -21,18 +24,80 @@ This describes the design. The code is in `api/` and `infra/`.
   subdomain with its own SPF record, so the apex SPF (which authorizes only the
   mailbox provider) does not change.
 - **DynamoDB counters for rate limits.** Short-lived counters keyed by a keyed
-  hash (HMAC) of the visitor's IP address, expiring after about a day. The raw
-  address is not stored.
+  hash (HMAC) of the visitor's IP address or of the address a confirmation
+  would go to. The hourly counter is set to expire just after its hour and the
+  daily ones a day after their own day; DynamoDB then removes them, usually
+  within a few days. Neither address is stored.
 - **Honeypot, timing check and rate limits.** A hidden field people never fill,
-  a minimum time between opening the form and submitting it, per-visitor limits
-  and a daily cap on the whole form. A request that looks automated gets the
-  same answer as a real one, and nothing is sent.
+  a minimum time between opening the form and submitting it, per-visitor
+  limits, a cap on confirmations to any one address and a daily cap on the
+  whole form. A request that looks automated gets the same answer as a real
+  one, and nothing is sent.
 - **No CAPTCHA.**
 - **No database of requests.** A request lives on as email: in the owner's
   mailbox and, as the confirmation, in the visitor's. The confirmation repeats
-  nothing the visitor typed beyond, at most, their first name and the program.
+  nothing the visitor typed: it names the program they chose, looked up from
+  its id, and not even their name.
 - **Logs without personal details.** The function logs that a request happened
-  and how it ended, with no name, address or message text. Kept 30 days.
+  and how it ended, with no name, address, IP address or message text. Kept
+  30 days.
+
+## As built
+
+Where the implementation is more specific than the design above. The
+authority for each is the file named; if this section and the code differ, the
+code is right and this section is stale.
+
+- **Limits** (`api/src/rateLimit.ts`; the defaults are in
+  `infra/variables.tf`): per visitor address, 5 requests an hour and 10 a UTC
+  day; for everyone together, 100 a UTC day; per recipient address, 2
+  confirmations a UTC day, after which the owner still gets the request and
+  only the confirmation is left out. A refused request still counts toward
+  its own address's limits, never toward the daily cap.
+- **An IPv6 visitor is counted as its /64** (`api/src/clientAddress.ts`): one
+  home or phone is handed a whole /64 and could use a new address from it for
+  every request. The address comes from the CDN's view of the connection,
+  never from `X-Forwarded-For`, which a client can write. A request that
+  arrives without it is counted in one bucket shared by everyone and logged
+  as `inquiry.no_client_address`, which alarms.
+- **The rate store fails open** (`api/src/rateLimit.ts`). If DynamoDB cannot
+  be reached, a count is treated as under its limit: a booking request is what
+  the site exists to receive, and failing closed would let anyone who can make
+  the table throttle switch the form off. What bounds that state is an
+  allowance of 20 uncounted requests an hour per running copy of the function;
+  past it the answer is `503`. Each failure is logged as
+  `inquiry.rate_store_error`, which alarms.
+- **Health endpoint.** `GET /api/health` answers `200 {"ok":true}` and touches
+  nothing. The deploy's last step asks it, through CloudFront, whether the
+  real code is live; Terraform's placeholder answers `503`.
+- **The API never answers 403 or 404** (`api/src/app.ts`): CloudFront swaps
+  both for the site's HTML 404 page, so an unknown path gets a JSON `400`.
+- **Timeouts.** The function has 10 seconds (`inquiry_timeout_seconds`) and
+  CloudFront waits 5 seconds longer. Inside that, each round of counting stops
+  at 0.75 s and each send at 3 s, two of each at most: 7.5 s in the worst case
+  (`api/src/mailer.ses.ts`). The form gives up after 15 seconds
+  (`src/lib/inquirySubmit.ts`).
+- **Runtime:** `nodejs24.x` on arm64, 256 MB (`infra/inquiry.tf`).
+- **Log events** (`api/src/log.ts`; the table is in `api/README.md`): one JSON
+  line per event. Besides the outcomes the design names there are
+  `inquiry.confirmation_skipped` (the recipient cap) and `inquiry.error`, for
+  anything the function did not expect: it answers `503` and logs the error's
+  class name, never its message, because a message can quote the request.
+- **Log retention:** 30 days, set on a log group Terraform creates before the
+  function first runs (`inquiry_log_retention_days`).
+- **Alarms** (`infra/alarms.tf`), eleven, all emailing the budget alert
+  addresses through one SNS topic: the function's `errors` and `throttles`;
+  seven that count a logged event (`owner-send-failed`, `confirmation-failed`,
+  `global-cap`, `rate-store-error`, `no-client-address`, `unexpected-error`,
+  `misconfigured`); and the account's `ses-bounce-rate` (above 2.5%) and
+  `ses-complaint-rate` (above 0.05%). CloudWatch's free allowance is ten
+  alarms and ten custom metrics, so the eleventh alarm is the one that costs.
+- **Mail delivery requires TLS** and the configuration set suppresses
+  addresses that hard-bounce or complain (`infra/ses.tf`). The function's role
+  may send as the one From address and no other.
+- **The off switch** is the function's reserved concurrency set to `0`
+  ([`deploy.md` § Switch the booking form off](deploy.md#switch-the-booking-form-off)).
+  There is no switch for the confirmation alone.
 
 ## What was rejected
 
@@ -69,14 +134,19 @@ https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html
   for each Region" (creating-identities page above).
 - Requesting production access, as documented today: SES console → Account
   dashboard → in the "Your Amazon SES account is in the sandbox" box choose
-  **View Get set up page** → **Request production access**. The form asks for
+  **View Get set up page** → **Request production access**. `infra/README.md`
+  gives the button as sitting in that box directly, with this path as the
+  older one; the AWS page is the source here, and
+  [`deploy.md`](deploy.md#request-ses-production-access) names both. The form asks for
   mail type (Marketing or Transactional; this form is Transactional), website
   URL, up to four additional contact addresses, preferred contact language, and
   an acknowledgement that you only send to people who asked for it and have a
   process for bounces and complaints. The CLI equivalent is
   `aws sesv2 put-account-details --production-access-enabled ...`.
 - Review time: "The AWS Support team provides an initial response to your
-  request within 96 hours", longer if they ask for more information.
+  request within 96 hours", longer if they ask for more information. That is
+  the bound to plan for. `infra/README.md` says "usually within a day", which
+  is the common experience, not something the AWS page promises.
 - What helps, per the same page: verify the domain first ("a best practice that
   helps to get your production access request approved faster"). What AWS says
   it is screening for is unsolicited or malicious mail, so a reply to any
@@ -92,13 +162,14 @@ Volume assumed: about five form posts a day, so about 150 function calls and
 | Service | Price | At this volume | Source (checked 2026-12-25) |
 |---|---|---|---|
 | SES outbound | $0.10 per 1,000 emails; attachments $0.12 per GB (none sent) | about $0.03 | https://aws.amazon.com/ses/pricing/ |
-| Lambda | $0.20 per million requests; $0.0000166667 per GB-second (x86). Free tier: one million requests and 400,000 GB-seconds a month | $0.00 | https://aws.amazon.com/lambda/pricing/ |
+| Lambda | $0.20 per million requests; $0.0000166667 per GB-second (x86; the function runs on arm64, which is priced lower). Free tier: one million requests and 400,000 GB-seconds a month | $0.00 | https://aws.amazon.com/lambda/pricing/ |
 | DynamoDB on-demand | $0.625 per million writes, $0.125 per million reads (figures from the page's worked example for US East); first 25 GB of storage free. TTL deletes happen "without consuming write throughput" | under $0.01 | https://aws.amazon.com/dynamodb/pricing/on-demand/ and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html |
 | CloudWatch | Free tier: 5 GB of log data and 10 alarm metrics a month. Beyond it, $0.10 per standard alarm metric a month; log ingestion $0.50 per GB (from the page's worked examples) | $0.00 while within the ten free alarm metrics, else $0.10 per extra alarm | https://aws.amazon.com/cloudwatch/pricing/ |
 | CloudFront (pay-as-you-go) | Always free: 1 TB out and 10,000,000 requests a month. Beyond it, $0.0100 per 10,000 HTTPS requests (US); origin fetches from AWS origins are free | $0.00 | https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ |
 
 **Expected total: a few cents a month**, plus $0.10 for each alarm past the
-free ten across the account.
+free ten across the account. Eleven alarms were built, one past the
+allowance, so about $0.10 a month of that is already spent.
 
 Free tier for a new account: the SES pricing page no longer describes a
 monthly allowance of free messages. It says new customers get "up to $200 in
@@ -111,7 +182,7 @@ none.
 What could make it larger:
 
 - **A flood of posts.** Each one costs a CloudFront request, a function call
-  and a few counter writes even when it is refused. At the prices above a
+  and two counter writes when it is refused (four when it is accepted). At the prices above a
   million refused posts comes to a few dollars. The daily cap bounds the email, not the
   requests. The account's budget alarm is the backstop.
 - **Alarms** past the free ten.
@@ -207,6 +278,12 @@ checked 2026-12-25):
   percentage.
 - Bounces to verified addresses and domains do not count, so mail to the
   owner's own mailbox cannot hurt the bounce rate.
+- As built, the alarms fire above 0.025 on `Reputation.BounceRate` and above
+  0.0005 on `Reputation.ComplaintRate` (`infra/alarms.tf`): the bounce alarm a
+  little above AWS's suggested 0.02, the complaint alarm at half its suggested
+  0.001. The comments there describe them as half of a 5% and a 0.1% review
+  level; the 5% figure is one this record could not find on a current AWS
+  page ([Not confirmed](#not-confirmed)).
 
 The account-level suppression list
 (https://docs.aws.amazon.com/ses/latest/dg/sending-email-suppression-list.html,
@@ -280,7 +357,9 @@ General information, not legal advice. Ask counsel before relying on any of it.
   "Vulnerable Site" notice: "add a CAPTCHA, limit the rate at which emails can
   be sent, remove the ability of users to submit custom content". Source:
   https://docs.aws.amazon.com/ses/latest/dg/reputationdashboardmessages.html
-  (checked 2026-12-25). The design does the second and third.
+  (checked 2026-12-25). The design does the second and third. It also caps
+  confirmations to any one address at two a day, which bounds what the attack
+  above can put in one inbox through this form.
 - **Rate limiting.** Recommended by the AWS page above. OWASP's cheat sheets
   say the same for flows that send email on request: "Implement rate limiting
   and monitoring" and use consistent responses
@@ -298,8 +377,8 @@ Both M3AAWG ("All web forms which are publicly exposed should also be
 protected ... i.e., CAPTCHA systems of various types") and AWS ("Every form
 should include a CAPTCHA", under its listbombing notice on the page above)
 recommend a CAPTCHA. This design does not have one. It relies on the honeypot,
-the timing check, per-visitor limits, the daily cap and a confirmation that
-carries no visitor text. That holds against bots that fill every field and
+the timing check, per-visitor limits, the per-recipient cap, the daily cap and
+a confirmation that carries no visitor text. That holds against bots that fill every field and
 against volume from one address. It does not stop a script written for this
 form that posts slowly from many addresses; the daily cap limits how much mail
 such a script can cause. This is an accepted risk at this volume and the first
@@ -313,7 +392,10 @@ thing to revisit (see below).
   circulate, but were not found on a current AWS page.
 - **Whether the production-access request is followed by questions** about the
   use case. The documented form has no free-text field; AWS says only that it
-  may need more information.
+  may need more information. `infra/README.md` lists a "Use case description"
+  field, which the AWS page does not show today.
+  [`deploy.md`](deploy.md#request-ses-production-access) has answers ready for
+  either.
 - **Sending to a verified domain in the sandbox**, as one sentence. The
   sandbox page says recipients must be "verified email addresses and domains";
   that a domain identity covers every address on the domain as a recipient is
@@ -354,8 +436,11 @@ thing to revisit (see below).
 - **The daily cap trips** on a day with no real surge. Someone is scripting
   the form.
 - **An SES reputation alarm fires**, or AWS puts the account under review.
-  Pause the confirmation email (the email to the owner cannot bounce against
-  the account) and find the cause before turning it back on.
+  The confirmation is what can bounce (the email to the owner cannot count
+  against the account). Nothing built pauses it alone: switch the form off
+  ([`deploy.md`](deploy.md#switch-the-booking-form-off)), which leaves
+  visitors the "Email me instead" link, and find the cause before turning it
+  back on.
 - **Volume grows** past a few dozen requests a day, or the owner wants to
   search or report on requests. Then a table of requests, with its own
   retention and deletion, may be worth its cost, and the privacy page must

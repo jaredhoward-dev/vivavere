@@ -1,8 +1,10 @@
 # Vivavere
 
-Public repo. Two things live here: the Viva Vere website (repo root, a
-nutrition coaching business's static site) and the Terraform for `vivavere.com`
-(`infra/`: domain settings, Migadu mail DNS, the site's S3 + CloudFront hosting).
+Public repo. Three things live here: the Viva Vere website (repo root, a
+nutrition coaching business's static site), the booking form's function
+(`api/`, a Lambda function CloudFront routes `/api/*` to) and the Terraform
+for `vivavere.com` (`infra/`: domain settings, Migadu mail DNS, the site's
+S3 + CloudFront hosting, the function's role, table, SES identity and alarms).
 
 - **Never commit secrets or operator config here.** Filled `*.tfvars`,
   `backend.config` (embeds the AWS account ID) and any `*.sops*` file are
@@ -12,8 +14,11 @@ nutrition coaching business's static site) and the Terraform for `vivavere.com`
   `create_subdomain = false` — it owns `vivavere.com` itself.
 - The domain is registered by hand in the Route 53 console, never by Terraform
   (`infra/domain.tf` explains why).
-- Mail runs on the estate's shared Migadu account. Only Migadu sends today, so
-  the apex SPF authorizes Migadu alone.
+- Mailboxes run on the estate's shared Migadu account, and the apex SPF
+  authorizes Migadu alone. Amazon SES also sends, for the booking form only,
+  as `bookings@`: it signs with its own DKIM keys and uses the envelope domain
+  `send.vivavere.com`, which has its own SPF. Never add SES to the apex SPF
+  and never add a second `_dmarc` record (`infra/ses.tf` explains).
 - Before changing infra: `cd infra && terraform fmt -check && terraform validate && terraform test`.
 
 ## Website
@@ -33,14 +38,44 @@ nutrition coaching business's static site) and the Terraform for `vivavere.com`
   trim the list.
 - `/privacy/` and `/disclaimer/` are legal pages: any change to them needs the
   owner's review before merge. Say so in the PR.
-- Commands: `pnpm dev` (port 7780), `pnpm preview` (8880), and before a PR
+- Commands: `pnpm dev` (port 7780), `pnpm preview` (8880), `pnpm build:api`
+  (the function's zip), and before a PR
   `pnpm check && pnpm test:scripts && pnpm test && pnpm build`.
 - Deploys are release-gated: merging to `main` deploys nothing; publishing a
-  GitHub Release runs `.github/workflows/deploy.yml` (`docs/deploy.md`).
+  GitHub Release runs `.github/workflows/deploy.yml` (`docs/deploy.md`), which
+  ships the function's code first, then the pages, then checks `/api/health`.
 - Brand assets in `static/` are generated from `brand/*.svg`: edit the source,
   then run `bash scripts/build_brand.sh` and commit both.
 - A new CI job goes in `ci-gate`'s `needs`. No `paths:` filters in `ci.yml`:
   `CI gate` is the required check and must report on every PR.
+
+## Booking form backend
+
+The form posts JSON to same-origin `/api/inquiry`; the function (`api/`)
+emails the owner and confirms to the visitor through SES. Detail:
+`api/README.md`; reasons and sources: `docs/inquiry-backend.md`.
+
+- **The API never answers 403 or 404.** CloudFront swaps both, on every
+  route, for the site's HTML 404 page. Unknown paths get a JSON `400`.
+- **The confirmation email never contains visitor-typed text.** Anyone can
+  type someone else's address. It carries fixed wording and the program's
+  name from `site.ts`, looked up by id: not the visitor's name, not a price
+  (`api/src/messages.ts`). Don't add a field to it.
+- **No personal data in logs:** no name, address, typed text or IP, and an
+  error's class name, never its message (`api/src/log.ts`).
+- **The wire contract is `src/lib/inquiryContract.ts`.** The form and the
+  function both validate with it; change fields and limits there, not in
+  either side.
+- **The function ships before the pages**, so for a moment old pages post to
+  new code: a release that changes the form's payload keeps the function
+  accepting the previous shape as well.
+- Renaming a log event in `api/src/log.ts` means renaming its metric filter
+  in `infra/alarms.tf`, or that alarm watches nothing.
+- `pnpm dev` serves `/api/*` itself with a mailer that only prints; nothing
+  local needs AWS. Terraform creates the function with a placeholder and
+  ignores its code afterwards; only the deploy workflow ships code.
+- Changing what the form collects, sends, stores or logs changes `/privacy/`
+  in the same PR (owner review).
 
 ## Repo conventions
 
