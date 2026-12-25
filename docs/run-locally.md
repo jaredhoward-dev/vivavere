@@ -39,6 +39,7 @@ pnpm install
 | `pnpm check` | Type and Svelte diagnostics (`svelte-check`) |
 | `pnpm test` | Unit tests (Vitest), including the copy rules in `src/lib/site.test.ts` |
 | `pnpm test:scripts` | Checks the script layout of `package.json` |
+| `pnpm test:build` | Checks the built `build/`: head tags, internal links and anchors, the sitemap, no third-party requests. Run `pnpm build` first. |
 
 ## Ports
 

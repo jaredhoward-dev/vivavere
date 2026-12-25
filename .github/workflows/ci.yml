@@ -89,6 +89,12 @@ jobs:
       - name: pnpm build
         run: pnpm build
 
+      # Walks build/: one title, description, canonical and h1 per page, every
+      # internal link and fragment resolves, the sitemap matches the pages,
+      # and nothing loads from a third-party origin.
+      - name: pnpm test:build
+        run: pnpm test:build
+
       # The CloudFront viewer-request function (www redirect, index.html
       # rewrite) has no other runtime check before it is applied.
       - name: CloudFront function tests

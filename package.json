@@ -14,9 +14,10 @@
     "build": "vite build",
     "//-- check --": "Type + Svelte diagnostics. svelte-kit sync first so generated types (.svelte-kit/) exist.",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts); test:scripts validates this file's script layout (scripts/check_root_scripts.mjs).",
+    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts); test:scripts validates this file's script layout (scripts/check_root_scripts.mjs); test:build checks the built site in ./build (head tags, internal links and anchors, sitemap, no third-party requests) and needs `pnpm build` first (scripts/check_build.mjs).",
     "test": "vitest run",
-    "test:scripts": "node scripts/check_root_scripts.mjs"
+    "test:scripts": "node scripts/check_root_scripts.mjs",
+    "test:build": "node scripts/check_build.mjs"
   },
   "devDependencies": {
     "@fontsource/cormorant-garamond": "5.3.1",
