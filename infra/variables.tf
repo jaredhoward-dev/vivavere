@@ -263,6 +263,28 @@ variable "inquiry_rate_ip_window_seconds" {
   }
 }
 
+variable "inquiry_rate_ip_daily_max" {
+  description = "Inquiries one visitor address may make per UTC day, whatever the hourly window allows. It must stay well under inquiry_rate_global_daily_max: without it, one address at the hourly rate could spend the whole daily cap alone and close the form to everyone."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.inquiry_rate_ip_daily_max >= 1 && var.inquiry_rate_ip_daily_max <= 1000 && floor(var.inquiry_rate_ip_daily_max) == var.inquiry_rate_ip_daily_max
+    error_message = "inquiry_rate_ip_daily_max must be a whole number from 1 to 1000."
+  }
+}
+
+variable "inquiry_rate_email_daily_max" {
+  description = "Confirmation emails one address may receive per UTC day. Anyone can type someone else's address into the form, so this is what stops it being used to send a stranger mail over and over (and their spam complaints from costing the account its right to send). Past it the owner still gets the inquiry; only the confirmation is skipped."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.inquiry_rate_email_daily_max >= 1 && var.inquiry_rate_email_daily_max <= 100 && floor(var.inquiry_rate_email_daily_max) == var.inquiry_rate_email_daily_max
+    error_message = "inquiry_rate_email_daily_max must be a whole number from 1 to 100."
+  }
+}
+
 variable "inquiry_rate_global_daily_max" {
   description = "Inquiries accepted per UTC day from all visitors together. This is the ceiling on what a flood from many addresses can make the form send: two emails per inquiry, so 100 is at most 200 emails a day, which is also the SES sandbox's daily quota. Reaching it raises an alarm."
   type        = number

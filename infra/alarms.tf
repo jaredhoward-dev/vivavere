@@ -7,10 +7,10 @@
 # count stays at zero for them; the function logs a named event instead, and a
 # metric filter turns each name into something an alarm can watch.
 #
-# Ten alarms and six custom metrics. CloudWatch's always-free allowance is
-# ten of each per account, and this account has no others, so they cost
-# nothing. The alarms are exactly at the allowance: an eleventh standard alarm
-# is 0.10 USD a month, and a custom metric past the tenth 0.30 USD. Every
+# Eleven alarms and seven custom metrics. CloudWatch's always-free allowance
+# is ten of each per account, and this account has no others, so the metrics
+# cost nothing and the alarms about 0.10 USD a month, the price of the one
+# past the allowance. A custom metric past the tenth is 0.30 USD. Every
 # alarm treats missing data as not breaching:
 # with a handful of inquiries a day most periods have no data at all, and that
 # is the healthy state, not an unknown one.
@@ -116,10 +116,19 @@ resource "aws_cloudwatch_metric_alarm" "inquiry_throttles" {
 # Each pattern is the event name as a quoted term, not a JSON selector
 # (`{ $.event = "..." }`). The function logs in Lambda's JSON format
 # (inquiry.tf), which wraps every line the code writes in a record of its
-# own and puts the line in that record's `message` field. The event name
-# therefore sits inside a string value, not at `$.event`, and a selector on
-# `$.event` never matches. A quoted term matches the name wherever it
-# appears in the line, in either log format. The quotes are needed because
+# own and puts the line in that record's `message` field. The code hands
+# console.log one string (`JSON.stringify(...)`), and a string stays a
+# string: what arrives is
+#   {"timestamp":"...","level":"INFO","requestId":"...",
+#    "message":"{\"event\":\"inquiry.owner_send_failed\", ...}"}
+# (Lambda Developer Guide, "Using structured JSON logs with Node.js": only an
+# object passed as the single argument is embedded as an object.)
+# https://docs.aws.amazon.com/lambda/latest/dg/nodejs-logging.html#nodejs-logging-advanced-JSON
+# The event name therefore sits inside a string value, not at `$.event`, and
+# a selector on `$.event` never matches; `$.message.event` would not either,
+# because `message` is not an object. A quoted term matches the name wherever
+# it appears in the line, in either log format, and would go on matching if
+# the code one day logged the object itself. The quotes are needed because
 # the name contains a dot. No event name contains another (`inquiry.error`
 # is not part of `inquiry.rate_store_error`), and the function logs nothing a
 # visitor typed, so a line cannot match the wrong filter by accident.
@@ -146,6 +155,11 @@ locals {
       event       = "inquiry.rate_store_error"
       metric_name = "RateStoreError"
       description = "The inquiry function could not update its rate-limit counters in DynamoDB. It lets inquiries through uncounted while this lasts, so the form has no rate limit. Check that the table exists, that the role's dynamodb:UpdateItem grant is intact, and the AWS Health dashboard for the region."
+    }
+    no-client-address = {
+      event       = "inquiry.no_client_address"
+      metric_name = "NoClientAddress"
+      description = "An inquiry reached the function without the visitor's address, so every visitor is being counted as one and the per-visitor limit applies to the whole site (a handful of inquiries an hour for everyone). The CloudFront Function on /api/* sets the True-Client-IP header the function reads: check that it is still attached to that behaviour and that the header name matches api/src/clientAddress.ts."
     }
     unexpected-error = {
       event       = "inquiry.error"

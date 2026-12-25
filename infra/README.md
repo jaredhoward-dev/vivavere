@@ -7,7 +7,7 @@ Terraform for the Vivavere AWS account. Scope today:
 | `domain.tf` | `vivavere.com` registration settings: auto-renew, transfer lock, WHOIS privacy, name servers pinned to the zone |
 | `email.tf` | Migadu mail DNS: MX, SPF + ownership TXT, DKIM, autoconfig/SRV hints, DMARC |
 | `site.tf` | Website hosting: private S3 bucket, CloudFront, certificate, DNS aliases, and the GitHub Actions deploy role. Also the `/api/*` route to the inquiry function |
-| `functions/` | The CloudFront Function `site.tf` attaches (www redirect, directory indexes) and its `node --test` file |
+| `functions/` | The two CloudFront Functions, each with its `node --test` file: `viewer-request.js` for the pages (www redirect, directory indexes) and `api-viewer-request.js` for `/api/*` (the visitor's address, for the rate limit) |
 | `inquiry.tf` | The booking-inquiry form's backend: a Lambda function behind `/api/*`, its role, its rate-limit table, and the deploy role's right to ship its code |
 | `ses.tf` | Outbound mail for inquiries through Amazon SES: domain identity, DKIM and MAIL FROM records, configuration set, the function's right to send |
 | `alarms.tf` | Alarms on the inquiry function, its logged failures and the account's SES reputation, emailed through one SNS topic |
@@ -211,10 +211,15 @@ What gets created:
   signs each request. Only this distribution may invoke the function; the URL
   refuses everyone else before the function runs.
 - **CloudFront**: a second origin and an `/api/*` behavior on the existing
-  distribution. Nothing is cached. Four headers reach the function
-  (`x-amz-content-sha256`, `Content-Type`, `Origin`,
-  `CloudFront-Viewer-Address`); no cookies, no query string, not the viewer's
-  `Host`. The www redirect and index rewrite do not run on `/api/*`.
+  distribution. Nothing is cached. The behavior uses AWS's managed
+  `AllViewerExceptHostHeader` origin request policy, the one AWS documents for
+  a Function URL: everything the visitor sent reaches the function except
+  `Host`. A second CloudFront Function,
+  `vivavere-prod-inquiry-api-viewer-request`
+  ([`functions/api-viewer-request.js`](functions/api-viewer-request.js)), runs
+  on `/api/*` only and writes the visitor's address into `True-Client-IP`,
+  replacing anything the visitor sent under that name; the rate limit is keyed
+  on that header. The www redirect and index rewrite do not run on `/api/*`.
 - **DynamoDB table** `vivavere-prod-inquiry-rate`: on-demand, key `pk`, TTL on
   `expiresAt`. It holds rate-limit counters keyed by a salted hash of the
   visitor's address, never the address. Deletion protection is on.
@@ -223,7 +228,7 @@ What gets created:
   SPF TXT), and a configuration set that requires TLS and suppresses addresses
   that bounce or complain. The function may send only as
   `bookings@vivavere.com`.
-- **Alarms**: an SNS topic that emails `budget_alert_emails`, and ten
+- **Alarms**: an SNS topic that emails `budget_alert_emails`, and eleven
   CloudWatch alarms ([below](#alarms)).
 - **Deploy role**: one more policy on `vivavere-prod-site-deploy`, allowing
   `lambda:UpdateFunctionCode`, `lambda:GetFunction` and
@@ -249,6 +254,14 @@ sender, which for SES is `send.vivavere.com`. There is no second `_dmarc`
 record and must never be one; SES mail passes the existing policy through DKIM
 (signed as `vivavere.com`) and through SPF on the `send.` subdomain.
 
+Raising `dmarc_policy` to `quarantine` or `reject` later ([Status](#status))
+is safe for inquiry mail. DMARC needs one aligned pass. The DKIM signature is
+for `vivavere.com` exactly, so it aligns even under strict alignment; the SPF
+pass is for `send.vivavere.com`, which aligns only under the relaxed default,
+and the record `email.tf` publishes sets neither `adkim` nor `aspf`. Before
+raising the policy, look at one delivered confirmation's headers for
+`dkim=pass header.d=vivavere.com`.
+
 ### Variables
 
 All have working defaults; set one in the tfvars only to change it.
@@ -260,6 +273,8 @@ All have working defaults; set one in the tfvars only to change it.
 | `inquiry_from_name` | `Viva Vere` | Display name on that mail |
 | `inquiry_rate_ip_max` | `5` | Inquiries per visitor address per window |
 | `inquiry_rate_ip_window_seconds` | `3600` | The window |
+| `inquiry_rate_ip_daily_max` | `10` | Inquiries per visitor address per UTC day |
+| `inquiry_rate_email_daily_max` | `2` | Confirmation emails to one address per UTC day |
 | `inquiry_rate_global_daily_max` | `100` | Inquiries per UTC day from everyone together |
 | `inquiry_reserved_concurrency` | `null` (none) | Copies of the function that may run at once. Leave unset on a new account, whose concurrency limit is too low to reserve from; `0` switches the function off |
 | `inquiry_timeout_seconds` | `10` | Function timeout; CloudFront waits 5 s longer |
@@ -294,8 +309,63 @@ add the resources above, change the distribution in place (one origin and one
 behavior added) and the deploy role's description, and **destroy nothing**.
 The distribution takes 5 to 15 minutes to roll out.
 
+What the plan should show for the `/api/*` route, since it is the part with
+the most ways to be wrong:
+
+- `aws_cloudfront_function.inquiry_api_viewer_request` **will be created**
+  (`runtime = "cloudfront-js-2.0"`, `publish = true`).
+- No `aws_cloudfront_origin_request_policy` at all. The policy is AWS's
+  managed one and appears only as an ID inside the distribution's new
+  `ordered_cache_behavior`:
+  `origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"`, beside
+  `cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"` (the managed
+  `CachingDisabled`) and one `function_association` at `viewer-request`.
+- `aws_lambda_permission.inquiry_cloudfront_url` and
+  `aws_lambda_permission.inquiry_cloudfront_invoke` **will be created**. They
+  are made after the distribution, because they name it; for the minutes in
+  between, `/api/*` answers with the site's 404 page.
+
+If the apply stops on the `/api/*` route, nothing is left half-working: the
+pages are served by the default behavior throughout, and a second
+`terraform apply` picks up where the first stopped. What each refusal means:
+
+| CloudFront says | Cause | What to do |
+|---|---|---|
+| `NoSuchOriginRequestPolicy` or `NoSuchCachePolicy` on the distribution | A managed policy's ID is not what this module has | `aws cloudfront list-origin-request-policies --type managed --profile vivavere --query "OriginRequestPolicyList.Items[].OriginRequestPolicy.[Id,OriginRequestPolicyConfig.Name]" --output text` (and `list-cache-policies` likewise). Put the ID listed beside `Managed-AllViewerExceptHostHeader` (or `Managed-CachingDisabled`) into the `locals` in `inquiry.tf`, update the same ID in `tests/inquiry.tftest.hcl`, apply again |
+| `FunctionSizeLimitExceeded`, or a syntax error, on `aws_cloudfront_function.inquiry_api_viewer_request` | The function file is not valid for the `cloudfront-js-2.0` runtime | Fix `functions/api-viewer-request.js`, run its tests ([Local validation](#local-validation-no-credentials)), apply again. The Node tests check the logic, not the runtime |
+| `InvalidFunctionAssociation` on the distribution | The function is not on the LIVE stage | Check `publish = true` on the function, apply again |
+| `InvalidOriginAccessControl` or `IllegalOriginAccessConfiguration` on the distribution | The Lambda origin access control was refused for this origin | Check the origin's `domain_name` in the plan ends in `.lambda-url.us-east-1.on.aws` and that `aws_cloudfront_origin_access_control.inquiry` has `origin_access_control_origin_type = "lambda"` |
+
+There is no narrower policy to fall back to, on purpose: an origin request
+policy that lists headers one by one (`x-amz-content-sha256`, `Content-Type`,
+`Origin`, a CloudFront-added address header) is tighter, but AWS's pages do
+not say CloudFront accepts that list or still signs a POST correctly with it.
+`inquiry.tf` has the quotations and links.
+
 After this apply, and until the first deploy, `POST /api/inquiry` answers
-`503 {"error":"not_deployed"}` from the placeholder.
+`503 {"error":"not_deployed"}` from the placeholder. Check the route once the
+distribution has rolled out, before going on:
+
+```
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://vivavere.com/api/health
+```
+
+Expected: `503 application/json`. That one line proves the behavior, the
+CloudFront Function, the managed policy, the origin access control's signature
+and both Lambda permissions, since a request that fails any of them never
+reaches the placeholder:
+
+| Answer | Meaning |
+|---|---|
+| `503 application/json` | Working: the placeholder answered |
+| `404 text/html` | Lambda refused the signed request with 403, which the distribution turns into the 404 page. Wait a few minutes (the permissions and the distribution are still rolling out; a 404 is also cached for a minute), then check that both `aws_lambda_permission` resources exist and that the Function URL's auth type is `AWS_IAM` |
+| `502` | The CloudFront Function failed at run time. CloudFront → Functions → `vivavere-prod-inquiry-api-viewer-request` → **Test** shows the error. If it names the `cloudfront-viewer-address` line, delete that one `delete` statement from `functions/api-viewer-request.js` and its test, and apply: nothing reads that header |
+| `504` | The Function URL did not answer; check the function exists in `us-east-1` |
+
+A `GET` carries no body, so it does not exercise the body hash. A `POST` is
+checked in [step 7](#7-test-still-in-the-sandbox): if a form post comes back
+as the 404 page while `/api/health` works, the request reached Lambda without
+a matching `x-amz-content-sha256`.
 
 #### 3. Confirm the alarm subscriptions
 
@@ -351,6 +421,12 @@ inquiry arrives at the owner address, the form reports success without
 promising a confirmation email, and the
 `vivavere-prod-inquiry-confirmation-failed` alarm emails you. That alarm fires for every inquiry until step 8 is done.
 
+Then check that the function was told who was asking. In the console:
+CloudWatch → Log groups → `/aws/lambda/vivavere-prod-inquiry` → search
+`"inquiry.no_client_address"` (with the quotes). Expected: no match. A match means `True-Client-IP` did not arrive (the
+CloudFront Function is detached from `/api/*`, or the header was dropped on
+the way), and every visitor is sharing one rate-limit bucket.
+
 #### 8. Ask AWS for SES production access
 
 Console, signed in to the Vivavere account, region **US East (N. Virginia)**:
@@ -392,7 +468,7 @@ address: the confirmation arrives, and its headers show `dkim=pass` and
 
 ### Alarms
 
-Ten alarms, all emailing `budget_alert_emails`. The email's subject starts
+Eleven alarms, all emailing `budget_alert_emails`. The email's subject starts
 `ALARM:` and names the alarm; its description says what happened and what to
 look at.
 
@@ -404,15 +480,26 @@ look at.
 | `confirmation-failed` | A visitor's confirmation could not be sent. Every inquiry, while in the sandbox |
 | `global-cap` | The daily cap for all visitors was reached |
 | `rate-store-error` | The rate-limit counters could not be written; the form is unlimited meanwhile |
+| `no-client-address` | An inquiry arrived without the visitor's address, so the per-visitor limit is being applied to the whole site |
 | `unexpected-error` | The function caught an error it has no handling for |
 | `misconfigured` | The function's environment is missing a setting |
 | `ses-bounce-rate` | The account's bounce rate is above 2.5 % (AWS reviews at 5 %) |
 | `ses-complaint-rate` | The account's complaint rate is above 0.05 % (AWS reviews at 0.1 %) |
 
-The six in the middle read the function's log: it writes one JSON line per
+The seven in the middle read the function's log: it writes one JSON line per
 event, and a metric filter counts each event name. If an event is renamed in
 `api/src/log.ts`, its filter in `alarms.tf` must be renamed with it, or the
 alarm watches nothing.
+
+### Taking it down
+
+`terraform destroy`, or removing `inquiry.tf`, stops at the rate table:
+deletion protection is on, because while the table is missing the form runs
+with no rate limit. To remove it on purpose, set
+`deletion_protection_enabled = false` on `aws_dynamodb_table.inquiry_rate`,
+apply, then destroy. The SES identity's DNS records and the alarm
+subscriptions go with the rest; SES production access belongs to the account
+and stays.
 
 ### Switching the form off
 
@@ -428,20 +515,22 @@ Cents a month at most; the 10 USD budget is unchanged.
 
 - **Lambda**: inside the always-free allowance (1 million requests and
   400,000 GB-seconds a month) at any volume a form sees.
-- **DynamoDB**: on-demand, two writes per inquiry, well under a cent. Storage
+- **DynamoDB**: on-demand, four writes per inquiry, well under a cent. Storage
   is a few kilobytes.
 - **SES**: about 0.10 USD per thousand emails, two per inquiry. At the daily
   cap of 100 inquiries every day of a month that is about 0.60 USD.
-- **CloudWatch**: ten alarms and six custom metrics, against an always-free
-  allowance of ten each, so nothing. An eleventh alarm would cost about
-  0.10 USD a month, and a custom metric past the tenth about 0.30 USD. Logs
+- **CloudWatch**: eleven alarms and seven custom metrics, against an
+  always-free allowance of ten each: the eleventh alarm costs about 0.10 USD a
+  month, and a custom metric past the tenth would cost about 0.30 USD. Logs
   are far inside the free 5 GB.
 - **SNS**: alarm emails are inside the free 1,000 a month.
 - **Route 53**: five more records in the existing zone are free; queries for
   them are billed like any other, fractions of a cent.
 - **CloudFront**: `/api/*` requests count against the same always-free
-  10 million as the pages. No WAF and no KMS key, which is what keeps this at
-  cents: each would cost more than everything else here together.
+  10 million as the pages. The CloudFront Function on `/api/*` runs once per
+  request there, inside the always-free 2 million invocations a month (about
+  0.10 USD per million after that). No WAF and no KMS key, which is what keeps
+  this at cents: each would cost more than everything else here together.
 
 What a flood can cost: a request past the rate limit still runs the function
 and writes a counter, but sends no mail. A million such requests in a month
@@ -473,8 +562,8 @@ local state.
 cd infra && printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf && AWS_PROFILE=vivavere terraform init -backend=false -input=false && AWS_PROFILE=vivavere terraform fmt -check -recursive && AWS_PROFILE=vivavere terraform validate && AWS_PROFILE=vivavere terraform test; rm -f backend_override.tf
 ```
 
-The CloudFront Function has its own tests, which need only Node:
+The two CloudFront Functions have their own tests, which need only Node:
 
 ```
-node --test infra/functions/viewer-request.test.mjs
+node --test infra/functions/viewer-request.test.mjs infra/functions/api-viewer-request.test.mjs
 ```

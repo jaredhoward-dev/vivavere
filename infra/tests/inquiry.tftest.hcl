@@ -27,18 +27,6 @@ mock_provider "aws" {
     }
   }
 
-  mock_resource "aws_cloudfront_function" {
-    defaults = {
-      arn = "arn:aws:cloudfront::000000000000:function/mock-viewer-request"
-    }
-  }
-
-  mock_resource "aws_cloudfront_origin_request_policy" {
-    defaults = {
-      id = "mock-origin-request-policy"
-    }
-  }
-
   mock_resource "aws_iam_openid_connect_provider" {
     defaults = {
       arn = "arn:aws:iam::000000000000:oidc-provider/created-by-this-module"
@@ -166,6 +154,24 @@ override_resource {
   }
 }
 
+# The two CloudFront Functions: the pages' and the API's. Attaching the wrong
+# one to a behavior is the mistake the tests below must be able to see.
+override_resource {
+  target          = aws_cloudfront_function.viewer_request
+  override_during = plan
+  values = {
+    arn = "arn:aws:cloudfront::000000000000:function/mock-pages-viewer-request"
+  }
+}
+
+override_resource {
+  target          = aws_cloudfront_function.inquiry_api_viewer_request
+  override_during = plan
+  values = {
+    arn = "arn:aws:cloudfront::000000000000:function/mock-api-viewer-request"
+  }
+}
+
 override_resource {
   target          = aws_iam_role.site_deploy
   override_during = plan
@@ -266,7 +272,9 @@ run "function_environment" {
       "INQUIRY_FROM_ADDRESS",
       "INQUIRY_FROM_NAME",
       "INQUIRY_OWNER_ADDRESS",
+      "RATE_EMAIL_DAILY_MAX",
       "RATE_GLOBAL_DAILY_MAX",
+      "RATE_IP_DAILY_MAX",
       "RATE_IP_MAX",
       "RATE_IP_WINDOW_SECONDS",
       "RATE_KEY_SALT",
@@ -274,7 +282,7 @@ run "function_environment" {
       "SES_CONFIGURATION_SET",
       "SITE_ORIGIN",
     ])
-    error_message = "The function's environment must hold exactly the ten variables its code reads."
+    error_message = "The function's environment must hold exactly the twelve variables its code reads."
   }
 
   assert {
@@ -469,6 +477,21 @@ run "api_behavior" {
   }
 
   assert {
+    condition     = aws_cloudfront_distribution.site.ordered_cache_behavior[0].cached_methods == toset(["GET", "HEAD"])
+    error_message = "The API behavior must not list OPTIONS as a cached method."
+  }
+
+  assert {
+    condition     = one(one([for o in aws_cloudfront_distribution.site.origin : o if o.origin_id == "lambda-inquiry"]).custom_origin_config).origin_ssl_protocols == toset(["TLSv1.2"])
+    error_message = "CloudFront must speak TLS 1.2 to the Function URL, nothing older."
+  }
+
+  assert {
+    condition     = length(one([for o in aws_cloudfront_distribution.site.origin : o if o.origin_id == "lambda-inquiry"]).custom_header) == 0 && length(one([for o in aws_cloudfront_distribution.site.origin : o if o.origin_id == "lambda-inquiry"]).origin_shield) == 0
+    error_message = "The function's origin takes no custom header and no Origin Shield."
+  }
+
+  assert {
     # The managed CachingDisabled policy's ID, the same in every account.
     condition     = aws_cloudfront_distribution.site.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
     error_message = "The API behavior must use the managed CachingDisabled policy: a cached answer would be served to another visitor."
@@ -479,15 +502,9 @@ run "api_behavior" {
     error_message = "API responses must be compressed."
   }
 
-  # The viewer-request function would redirect /api/inquiry to /api/inquiry/.
   assert {
-    condition     = length(aws_cloudfront_distribution.site.ordered_cache_behavior[0].function_association) == 0 && length(aws_cloudfront_distribution.site.ordered_cache_behavior[0].lambda_function_association) == 0
-    error_message = "No function may be attached to the API behavior, the viewer-request function least of all."
-  }
-
-  assert {
-    condition     = aws_cloudfront_distribution.site.ordered_cache_behavior[0].origin_request_policy_id == "mock-origin-request-policy" && aws_cloudfront_distribution.site.ordered_cache_behavior[0].response_headers_policy_id == "mock-api-headers-policy"
-    error_message = "The API behavior must use its own origin request policy and its own response headers policy."
+    condition     = aws_cloudfront_distribution.site.ordered_cache_behavior[0].response_headers_policy_id == "mock-api-headers-policy"
+    error_message = "The API behavior must use its own response headers policy, not the pages'."
   }
 
   # The pages are untouched by the second origin and behavior.
@@ -502,45 +519,66 @@ run "api_behavior" {
   }
 
   assert {
-    condition     = length(aws_cloudfront_distribution.site.default_cache_behavior[0].function_association) == 1
-    error_message = "The default behavior must keep its viewer-request function."
+    condition = [
+      for f in aws_cloudfront_distribution.site.default_cache_behavior[0].function_association : "${f.event_type} ${f.function_arn}"
+    ] == ["viewer-request arn:aws:cloudfront::000000000000:function/mock-pages-viewer-request"]
+    error_message = "The default behavior must keep the pages' viewer-request function, and only that."
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.site.default_cache_behavior[0].origin_request_policy_id == null || aws_cloudfront_distribution.site.default_cache_behavior[0].origin_request_policy_id == ""
+    error_message = "The pages take no origin request policy: nothing of the viewer's request goes to the bucket."
   }
 }
 
-run "api_forwards_only_what_the_function_reads" {
+# What reaches the function, and how it learns who is asking (inquiry.tf has
+# the AWS pages this follows).
+run "api_origin_request_and_viewer_address" {
   command = plan
 
   assert {
-    condition     = aws_cloudfront_origin_request_policy.inquiry_api.headers_config[0].header_behavior == "whitelist"
-    error_message = "The origin request policy must list its headers one by one."
+    # The managed AllViewerExceptHostHeader policy's ID, the same in every
+    # account. Any policy that forwards the viewer's Host breaks a Function
+    # URL; a list of headers is the arrangement AWS's pages do not confirm.
+    condition     = aws_cloudfront_distribution.site.ordered_cache_behavior[0].origin_request_policy_id == "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+    error_message = "The API behavior must use the managed AllViewerExceptHostHeader origin request policy."
+  }
+
+  # Without the function a visitor could write True-Client-IP themselves and
+  # pick a fresh rate-limit key for every request.
+  assert {
+    condition = [
+      for f in aws_cloudfront_distribution.site.ordered_cache_behavior[0].function_association : "${f.event_type} ${f.function_arn}"
+    ] == ["viewer-request arn:aws:cloudfront::000000000000:function/mock-api-viewer-request"]
+    error_message = "The API behavior must run the API's own function at viewer-request, and no other: the pages' function would redirect a POST."
   }
 
   assert {
-    condition = toset([for h in aws_cloudfront_origin_request_policy.inquiry_api.headers_config[0].headers[0].items : lower(h)]) == toset([
-      "cloudfront-viewer-address",
-      "content-type",
-      "origin",
-      "x-amz-content-sha256",
-    ])
-    error_message = "Exactly four headers go to the function: the payload hash the signature needs, Content-Type, Origin and CloudFront-Viewer-Address."
-  }
-
-  # A Function URL refuses a request carrying another host's name.
-  assert {
-    condition     = !contains([for h in aws_cloudfront_origin_request_policy.inquiry_api.headers_config[0].headers[0].items : lower(h)], "host")
-    error_message = "The viewer's Host header must not be forwarded to the Function URL."
-  }
-
-  # A visitor can write anything into this one, so the rate limit must never
-  # be handed it.
-  assert {
-    condition     = !contains([for h in aws_cloudfront_origin_request_policy.inquiry_api.headers_config[0].headers[0].items : lower(h)], "x-forwarded-for")
-    error_message = "X-Forwarded-For must not be forwarded: the rate limit keys on CloudFront-Viewer-Address."
+    condition     = length(aws_cloudfront_distribution.site.ordered_cache_behavior[0].lambda_function_association) == 0
+    error_message = "No Lambda@Edge function may be attached to the API behavior."
   }
 
   assert {
-    condition     = aws_cloudfront_origin_request_policy.inquiry_api.cookies_config[0].cookie_behavior == "none" && aws_cloudfront_origin_request_policy.inquiry_api.query_strings_config[0].query_string_behavior == "none"
-    error_message = "No cookie and no query string may be forwarded to the function."
+    condition     = aws_cloudfront_function.inquiry_api_viewer_request.runtime == "cloudfront-js-2.0" && aws_cloudfront_function.inquiry_api_viewer_request.publish && aws_cloudfront_function.inquiry_api_viewer_request.name == "vivavere-prod-inquiry-api-viewer-request"
+    error_message = "The API's function must be published on the cloudfront-js-2.0 runtime under the inquiry name."
+  }
+
+  assert {
+    condition     = aws_cloudfront_function.inquiry_api_viewer_request.code == file("functions/api-viewer-request.js")
+    error_message = "The API's function must be the tested file, functions/api-viewer-request.js."
+  }
+
+  # The two properties the rate limit rests on, read from the code that is
+  # deployed: the address comes from the connection, and the header is
+  # assigned outright. (functions/api-viewer-request.test.mjs runs it.)
+  assert {
+    condition     = strcontains(aws_cloudfront_function.inquiry_api_viewer_request.code, "request.headers['true-client-ip'] = { value: event.viewer.ip };")
+    error_message = "The API's function must set true-client-ip from event.viewer.ip by assignment."
+  }
+
+  assert {
+    condition     = aws_cloudfront_function.viewer_request.code != aws_cloudfront_function.inquiry_api_viewer_request.code && !strcontains(aws_cloudfront_function.inquiry_api_viewer_request.code, "statusCode")
+    error_message = "The API's function must never answer with a response of its own: a redirect turns a POST into a GET."
   }
 }
 
@@ -789,6 +827,7 @@ run "alarms" {
       "confirmation-failed" = "\"inquiry.confirmation_failed\""
       "global-cap"          = "\"inquiry.global_cap\""
       "rate-store-error"    = "\"inquiry.rate_store_error\""
+      "no-client-address"   = "\"inquiry.no_client_address\""
       "unexpected-error"    = "\"inquiry.error\""
       "misconfigured"       = "\"inquiry.misconfigured\""
     }
@@ -812,7 +851,7 @@ run "alarms" {
   }
 
   assert {
-    condition     = length(distinct([for f in aws_cloudwatch_log_metric_filter.inquiry : f.metric_transformation[0].name])) == 6
+    condition     = length(distinct([for f in aws_cloudwatch_log_metric_filter.inquiry : f.metric_transformation[0].name])) == 7
     error_message = "Each filter must write its own metric."
   }
 
@@ -835,10 +874,12 @@ run "alarms" {
     error_message = "Every alarm must treat missing data as not breaching, notify the alarms topic, and keep its description within CloudWatch's 1024 characters."
   }
 
-  # CloudWatch's always-free allowance is ten alarms.
+  # CloudWatch's always-free allowance is ten alarms; the eleventh (a missing
+  # visitor address, which silently turns the per-visitor limit into a limit
+  # on the whole site) is worth its roughly 0.10 USD a month.
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.inquiry_log) + 4 == 10
-    error_message = "There are ten alarms, the free allowance. Adding one starts a monthly charge: say so in alarms.tf and the README."
+    condition     = length(aws_cloudwatch_metric_alarm.inquiry_log) + 4 == 11
+    error_message = "There are eleven alarms, one past the free allowance of ten. Adding another adds a monthly charge: say so in alarms.tf and the README."
   }
 }
 

@@ -10,12 +10,12 @@
 import type { LambdaFunctionURLEvent } from 'aws-lambda';
 import { INQUIRY_PATH, validateInquiryFields } from '../../src/lib/inquiryContract.ts';
 import { programs, type ProgramId } from '../../src/lib/site.ts';
-import { parseViewerAddress, rateBucket } from './clientAddress.ts';
+import { parseViewerAddress, rateBucket, SHARED_BUCKET, VIEWER_ADDRESS_HEADER } from './clientAddress.ts';
 import { allowedOrigins, readConfig, type Env, type InquiryConfig } from './config.ts';
 import { errorName, log } from './log.ts';
 import type { Mailer } from './mailer.ts';
 import { clientConfirmation, ownerNotification, sesAddress, type Inquiry } from './messages.ts';
-import { checkRateLimits, type RateStore } from './rateLimit.ts';
+import { checkRateLimits, fallbackFloor, type RateStore } from './rateLimit.ts';
 import { botSignal, isJsonContentType, normaliseFields, parseBody } from './request.ts';
 import { json, type ApiResult } from './response.ts';
 
@@ -50,6 +50,8 @@ const badRequest = (): ApiResult => json(400, { ok: false, error: 'bad_request' 
 export function createInquiryHandler(deps: HandlerDeps): InquiryHandler {
 	// Looked up on each call, not captured: a test's fake clock replaces Date.now.
 	const now = deps.now ?? (() => Date.now());
+	// This instance's allowance for requests the store could not count (rateLimit.ts).
+	const fallback = fallbackFloor();
 
 	async function inquiry(event: LambdaFunctionURLEvent): Promise<ApiResult> {
 		const settings = readConfig(deps.env());
@@ -105,26 +107,40 @@ export function createInquiryHandler(deps: HandlerDeps): InquiryHandler {
 			goals: typeof fields.goals === 'string' ? fields.goals : ''
 		};
 
-		const decision = await checkRateLimits({
-			store: deps.rateStore(config),
-			settings: config,
-			bucket: rateBucket(parseViewerAddress(header(event, 'cloudfront-viewer-address'))),
-			now: now(),
-			onStoreError: (stage, error) => log('inquiry.rate_store_error', { stage, error: errorName(error) })
-		});
-		if (decision.outcome === 'ip_limited') {
-			log('inquiry.rate_limited', { retryAfter: decision.retryAfter });
-			return json(429, { ok: false, error: 'rate_limited' }, { 'retry-after': String(decision.retryAfter) });
-		}
-		if (decision.outcome === 'global_cap') {
-			log('inquiry.global_cap', { retryAfter: decision.retryAfter });
-			return json(503, { ok: false, error: 'unavailable' }, { 'retry-after': String(decision.retryAfter) });
-		}
-
-		const send = deps.mailer(config);
 		// Null when SES cannot write to the address (a local part outside ASCII).
 		// The owner still gets the request, with the address in the body.
 		const clientAddress = sesAddress(request.email);
+
+		// With no usable viewer address every visitor shares one bucket, and the
+		// per-address limits become limits on the whole site. That must not pass
+		// unseen after a deploy: its own event (for an alarm) and a flag below.
+		const bucket = rateBucket(parseViewerAddress(header(event, VIEWER_ADDRESS_HEADER)));
+		const shared: { sharedBucket?: true } = bucket === SHARED_BUCKET ? { sharedBucket: true } : {};
+		if (bucket === SHARED_BUCKET) log('inquiry.no_client_address');
+
+		const decision = await checkRateLimits({
+			store: deps.rateStore(config),
+			settings: config,
+			bucket,
+			recipient: clientAddress,
+			now: now(),
+			fallback,
+			onStoreError: (stage, error) => log('inquiry.rate_store_error', { stage, error: errorName(error) })
+		});
+		if (decision.outcome === 'ip_limited') {
+			log('inquiry.rate_limited', { window: decision.window, retryAfter: decision.retryAfter, ...shared });
+			return json(429, { ok: false, error: 'rate_limited' }, { 'retry-after': String(decision.retryAfter) });
+		}
+		if (decision.outcome === 'global_cap') {
+			log('inquiry.global_cap', { retryAfter: decision.retryAfter, ...shared });
+			return json(503, { ok: false, error: 'unavailable' }, { 'retry-after': String(decision.retryAfter) });
+		}
+		if (decision.outcome === 'store_blocked') {
+			log('inquiry.rate_store_error', { fallback: 'blocked' });
+			return json(503, { ok: false, error: 'unavailable' });
+		}
+
+		const send = deps.mailer(config);
 
 		// The owner's copy first: it is the request itself. If it cannot be sent,
 		// the visitor must not be told (by a confirmation) that it arrived.
@@ -144,6 +160,13 @@ export function createInquiryHandler(deps: HandlerDeps): InquiryHandler {
 		if (clientAddress === null) {
 			confirmation = 'failed';
 			log('inquiry.confirmation_failed', { error: 'UnsupportedAddress' });
+		} else if (decision.confirmation === 'skip') {
+			// This address has had its confirmations for today. A person trying
+			// again has still reached the owner; someone aiming the form at a
+			// stranger's inbox has not reached it a third time. The form is told
+			// 'failed', so it promises no email.
+			confirmation = 'failed';
+			log('inquiry.confirmation_skipped', { reason: 'recipient_cap' });
 		} else {
 			try {
 				await send({
@@ -164,7 +187,8 @@ export function createInquiryHandler(deps: HandlerDeps): InquiryHandler {
 			programId: request.programId,
 			confirmation,
 			preferred: request.preferred !== '',
-			goals: request.goals !== ''
+			goals: request.goals !== '',
+			...shared
 		});
 		return json(200, { ok: true, confirmation });
 	}

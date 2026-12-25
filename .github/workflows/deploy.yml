@@ -131,7 +131,7 @@ jobs:
         run: node --test scripts/check_build.test.mjs
 
       - name: CloudFront function tests
-        run: node --test infra/functions/viewer-request.test.mjs
+        run: node --test infra/functions/viewer-request.test.mjs infra/functions/api-viewer-request.test.mjs
 
       - name: built site makes no third-party requests
         run: |

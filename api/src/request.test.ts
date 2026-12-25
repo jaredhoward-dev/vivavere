@@ -102,6 +102,22 @@ describe('cleanLine and cleanText', () => {
 		);
 	});
 
+	it('removes format characters: direction overrides, zero-width characters, the byte order mark', () => {
+		// Right-to-left override: "exe.fdp" would display as "pdf.exe" reversed.
+		expect(cleanLine('invoice\u202Efdp.exe')).toBe('invoicefdp.exe');
+		expect(cleanLine('\uFEFFAda\u200B Exam\u200Cple\u200D\u200E\u200F\u00AD')).toBe('Ada Example');
+		expect(cleanLine('a\u202Ab\u202Bc\u202Cd\u202De\u2066f\u2067g\u2068h\u2069i\u2060j')).toBe('abcdefghij');
+		expect(cleanText('\uFEFFone\u200B\ntwo\u202E three\u2069')).toBe('one\ntwo three');
+		// Only format characters: nothing is left, and validation calls it empty.
+		expect(cleanLine('\u200B\u202E\uFEFF')).toBe('');
+		expect(cleanText(' \u200B\n\u2066 ')).toBe('');
+	});
+
+	it('keeps letters and marks of every script; a joined emoji falls into its parts', () => {
+		expect(cleanLine('Zoë Müller 山田 太郎 أحمد नमस्ते')).toBe('Zoë Müller 山田 太郎 أحمد नमस्ते');
+		expect(cleanLine('👩\u200D💻')).toBe('👩💻');
+	});
+
 	it('replaces lone surrogates and keeps real pairs', () => {
 		expect(cleanLine('a\ud800b')).toBe('a\ufffdb');
 		expect(cleanText('\udc00x')).toBe('\ufffdx');
@@ -115,8 +131,8 @@ describe('normaliseFields', () => {
 			programId: ' intro ',
 			name: ' Ada\r\nExample ',
 			email: ' ada@example.org\n',
-			preferred: 'Tue\tam',
-			goals: ' a\r\nb ',
+			preferred: 'Tue\tam\u202E',
+			goals: ' a\r\nb\u200B ',
 			website: '',
 			elapsedMs: 9000,
 			admin: true

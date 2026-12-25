@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INQUIRY_LIMITS, INQUIRY_MAX_BODY_BYTES, INQUIRY_MIN_ELAPSED_MS } from '../../src/lib/inquiryContract.ts';
 import { programs } from '../../src/lib/site.ts';
 import { createInquiryHandler } from './app.ts';
-import { hashBucket } from './clientAddress.ts';
+import { hashBucket, VIEWER_ADDRESS_HEADER } from './clientAddress.ts';
 import type { Env } from './config.ts';
 import { assertHeaderSafe, type OutgoingMail } from './mailer.ts';
 import { memoryRateStore, type RateStore } from './rateLimit.ts';
@@ -406,8 +406,12 @@ describe('the two emails', () => {
 
 		expect(confirmation.to).toBe(VISITOR.email);
 		expect(confirmation.replyTo).toBe('owner@example.com');
-		expect(confirmation.text).toContain('Hi Ada Example,');
-		expect(confirmation.text).toContain('Introductory Consult — Free');
+		expect(confirmation.text.startsWith('Hello,\n')).toBe(true);
+		expect(confirmation.text).toContain('\nIntroductory Consult\n');
+		// No name, and no price: the owner's copy has both.
+		expect(`${confirmation.subject}${confirmation.text}${confirmation.html}`).not.toMatch(/Ada|Free/);
+		expect(owner.text).toContain('Program: Introductory Consult — Free');
+		expect(owner.text).toContain('typed by a visitor to the website and have not been checked');
 
 		expect(logs.entries()).toEqual([{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'sent', preferred: true, goals: true }]);
 	});
@@ -428,26 +432,47 @@ describe('the two emails', () => {
 		for (const fragment of ['Claim', 'prize', 'evil', '555', 'zq-', 'BUY', 'https://', 'victim', 'example.net']) {
 			expect(everything, fragment).not.toContain(fragment);
 		}
-		expect(confirmation.text.startsWith('Hi there,\n')).toBe(true);
+		expect(confirmation.text.startsWith('Hello,\n')).toBe(true);
 		// The owner still gets all of it.
 		expect(sent[0].text).toContain(typed.goals);
 	});
 
-	it('greets by name only when the name is safe', async () => {
-		const { handler, sent } = setup({ env: { ...testEnv, RATE_IP_MAX: '100' } });
-		for (const [name, greeting] of [
-			["Siobhán O'Neil", "Hi Siobhán O'Neil,"],
-			['Dr. Ada Example', 'Hi Dr. Ada Example,'],
-			['ada99', 'Hi there,'],
-			['Ada <script>', 'Hi there,'],
-			['Ada www.evil.example', 'Hi there,'],
-			['A'.repeat(41), 'Hi there,']
-		]) {
+	it('greets everyone the same way, whatever name is typed', async () => {
+		const { handler, sent } = setup({ env: { ...testEnv, RATE_IP_MAX: '100', RATE_IP_DAILY_MAX: '100', RATE_EMAIL_DAILY_MAX: '100' } });
+		const confirmations: string[] = [];
+		for (const name of ['Ada Example', "Siobhán O'Neil", 'Your Account Is Locked Call Support', 'Ada <script>', 'A'.repeat(41)]) {
 			sent.length = 0;
 			secrets.push(name);
 			await handler(postInquiry({ name }));
-			expect(sent[1].text.split('\n')[0], name).toBe(greeting);
+			expect(sent[1].text.split('\n')[0], name).toBe('Hello,');
+			confirmations.push(JSON.stringify({ ...sent[1] }));
 		}
+		expect(new Set(confirmations).size).toBe(1);
+	});
+
+	it('strips direction overrides and zero-width characters before the owner reads them', async () => {
+		const { handler, sent } = setup();
+		const typed = {
+			name: '\uFEFFAda\u200B Exam\u202Eple',
+			preferred: 'Tues\u200Bday \u202Egninrom\u202C',
+			goals: 'See invoice\u202Efdp.exe\n\u200Bsecond\u2066 line\u2069'
+		};
+		expect((await handler(postInquiry(typed))).statusCode).toBe(200);
+		const owner = sent[0];
+		for (const part of [owner.subject, owner.text, owner.html]) {
+			expect(part).not.toMatch(/\p{Cf}/u);
+		}
+		expect(owner.subject).toBe('Booking request: Introductory Consult — Free (Ada Example)');
+		expect(owner.text).toContain('Name: Ada Example\n');
+		expect(owner.text).toContain('Preferred time: Tuesday gninrom\n');
+		expect(owner.text).toContain('Goals:\nSee invoicefdp.exe\nsecond line\n');
+	});
+
+	it('treats a name made only of invisible characters as missing', async () => {
+		const { handler, sent } = setup();
+		const result = await handler(postInquiry({ name: '\u200B\u202E\uFEFF' }));
+		expect(bodyOf(result)).toEqual({ ok: false, error: 'invalid', fields: { name: 'required' } });
+		expect(sent).toEqual([]);
 	});
 
 	it('escapes the visitor’s values in the owner’s HTML part', async () => {
@@ -464,7 +489,7 @@ describe('the two emails', () => {
 	});
 
 	it('cannot be made to inject a header through name, email or preferred', async () => {
-		const { handler, sent } = setup({ env: { ...testEnv, RATE_IP_MAX: '100' } });
+		const { handler, sent } = setup({ env: { ...testEnv, RATE_IP_MAX: '100', RATE_IP_DAILY_MAX: '100', RATE_EMAIL_DAILY_MAX: '100' } });
 		secrets.push('victim@example.net', 'X-Injected');
 		const attacks = ['\r\nBcc: victim@example.net', '\nX-Injected: 1', '\rBcc: victim@example.net', '\u2028Bcc: victim@example.net', '\u0085Bcc: victim@example.net', '%0d%0aBcc: victim@example.net'];
 
@@ -551,19 +576,19 @@ describe('rate limits', () => {
 		// 10:20 in an hour window: forty minutes left.
 		expect(result.headers['retry-after']).toBe('2400');
 		expect(sent).toHaveLength(4);
-		expect(logs.entries().at(-1)).toEqual({ event: 'inquiry.rate_limited', retryAfter: 2400 });
+		expect(logs.entries().at(-1)).toEqual({ event: 'inquiry.rate_limited', window: 'hour', retryAfter: 2400 });
 	});
 
 	it('counts per viewer address, IPv4 and IPv6, and one /64 as one visitor', async () => {
 		const { handler } = setup({ env: { ...testEnv, RATE_IP_MAX: '1' } });
-		const from = (address: string | undefined) => handler(postInquiry({}, { headers: { 'cloudfront-viewer-address': address } }));
+		const from = (address: string | undefined) => handler(postInquiry({}, { headers: { 'true-client-ip': address } }));
 		secrets.push('2001:db8', '203.0.113.9');
-		expect((await from('198.51.100.77:1000')).statusCode).toBe(200);
-		expect((await from('198.51.100.77:2000')).statusCode).toBe(429);
-		expect((await from('198.51.100.78:1000')).statusCode).toBe(200);
-		expect((await from('2001:db8:1:2::10:46532')).statusCode).toBe(200);
-		expect((await from('[2001:db8:1:2:aaaa:bbbb:cccc:dddd]:46532')).statusCode).toBe(429);
-		expect((await from('2001:db8:1:3::10:46532')).statusCode).toBe(200);
+		expect((await from('198.51.100.77')).statusCode).toBe(200);
+		expect((await from('198.51.100.77')).statusCode).toBe(429);
+		expect((await from('198.51.100.78')).statusCode).toBe(200);
+		expect((await from('2001:db8:1:2::10')).statusCode).toBe(200);
+		expect((await from('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).statusCode).toBe(429);
+		expect((await from('2001:db8:1:3::10')).statusCode).toBe(200);
 	});
 
 	it('never trusts X-Forwarded-For', async () => {
@@ -576,7 +601,7 @@ describe('rate limits', () => {
 
 	it('uses one shared bucket when there is no viewer address', async () => {
 		const { handler, keys } = setup({ env: { ...testEnv, RATE_IP_MAX: '1' } });
-		const direct = () => handler(postInquiry({}, { headers: { 'cloudfront-viewer-address': undefined, 'x-forwarded-for': '203.0.113.50' } }));
+		const direct = () => handler(postInquiry({}, { headers: { 'true-client-ip': undefined, 'x-forwarded-for': '203.0.113.50' } }));
 		expect((await direct()).statusCode).toBe(200);
 		expect((await direct()).statusCode).toBe(429);
 		expect(keys[0]).toBe(`ip#${hashBucket('shared', testEnv.RATE_KEY_SALT!)}#${Date.UTC(2026, 2, 10, 10) / 1000}`);
@@ -587,11 +612,15 @@ describe('rate limits', () => {
 		await handler(postInquiry());
 		expect(keys).toEqual([
 			`ip#${hashBucket(`v4:${VISITOR.ip}`, testEnv.RATE_KEY_SALT!)}#${Date.UTC(2026, 2, 10, 10) / 1000}`,
-			'global#2026-03-10'
+			`ipday#${hashBucket(`v4:${VISITOR.ip}`, testEnv.RATE_KEY_SALT!)}#2026-03-10`,
+			'global#2026-03-10',
+			`to#${hashBucket(VISITOR.email, testEnv.RATE_KEY_SALT!)}#2026-03-10`
 		]);
 		for (const key of keys) {
 			expect(key).not.toContain(VISITOR.ip);
 			expect(key).not.toContain('198');
+			expect(key).not.toContain('ada');
+			expect(key).not.toContain('example');
 		}
 		// Another salt, another key: the hash is keyed, not a bare digest.
 		const other = setup({ env: { ...testEnv, RATE_KEY_SALT: 'another-salt-0123456789' } });
@@ -601,7 +630,7 @@ describe('rate limits', () => {
 
 	it('answers 503 once the daily cap is reached, whoever asks', async () => {
 		const { handler, sent } = setup({ env: { ...testEnv, RATE_GLOBAL_DAILY_MAX: '2' } });
-		const from = (n: number) => handler(postInquiry({}, { headers: { 'cloudfront-viewer-address': `203.0.113.${n}:5000` } }));
+		const from = (n: number) => handler(postInquiry({}, { headers: { 'true-client-ip': `203.0.113.${n}` } }));
 		secrets.push('203.0.113');
 		expect((await from(1)).statusCode).toBe(200);
 		expect((await from(2)).statusCode).toBe(200);
@@ -627,9 +656,228 @@ describe('rate limits', () => {
 		expect(sent).toHaveLength(2);
 		expect(logs.entries()).toEqual([
 			{ event: 'inquiry.rate_store_error', stage: 'ip', error: 'ProvisionedThroughputExceededException' },
+			{ event: 'inquiry.rate_store_error', stage: 'ip_day', error: 'ProvisionedThroughputExceededException' },
 			{ event: 'inquiry.rate_store_error', stage: 'global', error: 'ProvisionedThroughputExceededException' },
+			{ event: 'inquiry.rate_store_error', stage: 'recipient', error: 'ProvisionedThroughputExceededException' },
 			{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'sent', preferred: true, goals: true }
 		]);
+	});
+});
+
+describe('per-address daily ceiling', () => {
+	it('answers 429 until UTC midnight once an address has had its day, whatever the hour', async () => {
+		let now = NOW;
+		const { handler, sent } = setup({ env: { ...testEnv, RATE_IP_MAX: '2', RATE_IP_DAILY_MAX: '3', RATE_EMAIL_DAILY_MAX: '100' }, now: () => now });
+		expect((await handler(postInquiry())).statusCode).toBe(200);
+		expect((await handler(postInquiry())).statusCode).toBe(200);
+		now += 3_600_000;
+		expect((await handler(postInquiry())).statusCode).toBe(200);
+		// Second request of a new hour: inside the hourly limit, over the daily one.
+		const result = await handler(postInquiry());
+		expect(result.statusCode).toBe(429);
+		expect(bodyOf(result)).toEqual({ ok: false, error: 'rate_limited' });
+		expect(result.headers['retry-after']).toBe(String(12 * 3600 + 40 * 60));
+		expect(sent).toHaveLength(6);
+		expect(logs.entries().at(-1)).toEqual({ event: 'inquiry.rate_limited', window: 'day', retryAfter: 45600 });
+		// Another visitor is not affected.
+		secrets.push('203.0.113');
+		expect((await handler(postInquiry({}, { headers: { [VIEWER_ADDRESS_HEADER]: '203.0.113.5' } }))).statusCode).toBe(200);
+	});
+
+	it('keeps one address from using up the global cap', async () => {
+		let now = NOW;
+		const env = { ...testEnv, RATE_IP_MAX: '5', RATE_IP_DAILY_MAX: '10', RATE_GLOBAL_DAILY_MAX: '12', RATE_EMAIL_DAILY_MAX: '100' };
+		const { handler, keys } = setup({ env, now: () => now });
+		const statuses: number[] = [];
+		for (let hour = 0; hour < 8; hour++) {
+			for (let i = 0; i < 5; i++) statuses.push((await handler(postInquiry())).statusCode);
+			now += 3_600_000;
+		}
+		expect(statuses.filter((status) => status === 200)).toHaveLength(10);
+		expect(statuses.filter((status) => status === 429)).toHaveLength(30);
+		expect(statuses).not.toContain(503);
+		// Only the ten that passed were counted toward the cap.
+		expect(keys.filter((key) => key.startsWith('global#'))).toHaveLength(10);
+		secrets.push('203.0.113');
+		expect((await handler(postInquiry({}, { headers: { [VIEWER_ADDRESS_HEADER]: '203.0.113.5' } }))).statusCode).toBe(200);
+	});
+});
+
+describe('per-recipient cap', () => {
+	const from = (handler: ReturnType<typeof setup>['handler'], n: number, overrides: Record<string, unknown> = {}) =>
+		handler(postInquiry({ email: 'victim@example.net', ...overrides }, { headers: { [VIEWER_ADDRESS_HEADER]: `203.0.113.${n}` } }));
+
+	it('past the cap the owner is still told, the confirmation is not sent, and the answer is 200 failed', async () => {
+		secrets.push('victim@example.net', 'victim', '203.0.113');
+		const { handler, sent } = setup();
+		for (const n of [1, 2]) {
+			expect(bodyOf(await from(handler, n))).toEqual({ ok: true, confirmation: 'sent' });
+		}
+		expect(sent.map((mail) => mail.kind)).toEqual(['owner', 'confirmation', 'owner', 'confirmation']);
+
+		// Different visitors, the same target: no third confirmation reaches it.
+		for (const n of [3, 4, 5]) {
+			sent.length = 0;
+			const result = await from(handler, n);
+			expect(result.statusCode).toBe(200);
+			expect(bodyOf(result)).toEqual({ ok: true, confirmation: 'failed' });
+			expect(sent.map((mail) => mail.kind)).toEqual(['owner']);
+			expect(sent[0].to).toBe('owner@example.com');
+			expect(sent[0].replyTo).toBe('victim@example.net');
+		}
+		expect(logs.entries().slice(-2)).toEqual([
+			{ event: 'inquiry.confirmation_skipped', reason: 'recipient_cap' },
+			{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'failed', preferred: true, goals: true }
+		]);
+		expect(logs.events().filter((event) => event === 'inquiry.confirmation_skipped')).toHaveLength(3);
+	});
+
+	it('treats case, spaces and the same mailbox written differently as one recipient', async () => {
+		secrets.push('victim', '203.0.113', 'bücher');
+		const { handler, sent } = setup({ env: { ...testEnv, RATE_EMAIL_DAILY_MAX: '1' } });
+		expect(bodyOf(await from(handler, 1))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(bodyOf(await from(handler, 2, { email: '  Victim@Example.NET ' }))).toEqual({ ok: true, confirmation: 'failed' });
+		// A domain in its own script and in its ASCII form are one mailbox too.
+		expect(bodyOf(await from(handler, 3, { email: 'a@bücher.example' }))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(bodyOf(await from(handler, 4, { email: 'a@xn--bcher-kva.example' }))).toEqual({ ok: true, confirmation: 'failed' });
+		// Someone else is untouched.
+		expect(bodyOf(await from(handler, 5, { email: 'other@example.net' }))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(sent.filter((mail) => mail.kind === 'owner')).toHaveLength(5);
+		expect(sent.filter((mail) => mail.kind === 'confirmation')).toHaveLength(3);
+	});
+
+	it('starts again the next UTC day', async () => {
+		secrets.push('victim', '203.0.113');
+		let now = NOW;
+		const { handler } = setup({ env: { ...testEnv, RATE_EMAIL_DAILY_MAX: '1' }, now: () => now });
+		expect(bodyOf(await from(handler, 1))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(bodyOf(await from(handler, 2))).toEqual({ ok: true, confirmation: 'failed' });
+		now = Date.UTC(2026, 2, 11, 0, 0, 5);
+		expect(bodyOf(await from(handler, 3))).toEqual({ ok: true, confirmation: 'sent' });
+	});
+
+	it('counts a recipient only for requests that got past validation and the address limits', async () => {
+		secrets.push('victim', '203.0.113');
+		const { handler, keys } = setup({ env: { ...testEnv, RATE_IP_MAX: '1' } });
+		const recipientCounts = () => keys.filter((key) => key.startsWith('to#')).length;
+		await from(handler, 1, { website: 'x' });
+		await from(handler, 1, { elapsedMs: 1 });
+		await from(handler, 1, { programId: 'nope' });
+		await handler(postInquiry({ email: 'victim@example.net' }, { headers: { origin: 'https://evil.example' } }));
+		expect(recipientCounts()).toBe(0);
+		expect((await from(handler, 1)).statusCode).toBe(200);
+		expect(recipientCounts()).toBe(1);
+		// Over the hourly limit now: refused before the recipient is counted.
+		expect((await from(handler, 1)).statusCode).toBe(429);
+		expect(recipientCounts()).toBe(1);
+	});
+
+	it('logs no address, not even a masked one', async () => {
+		secrets.push('victim', '203.0.113', '…@', 'v…');
+		const { handler } = setup({ env: { ...testEnv, RATE_EMAIL_DAILY_MAX: '1' } });
+		await from(handler, 1);
+		await from(handler, 2);
+		const skipped = logs.entries().find((entry) => entry.event === 'inquiry.confirmation_skipped');
+		expect(skipped).toEqual({ event: 'inquiry.confirmation_skipped', reason: 'recipient_cap' });
+	});
+});
+
+describe('shared bucket', () => {
+	const noAddress = { headers: { [VIEWER_ADDRESS_HEADER]: undefined } };
+
+	it('says so, once per request, when there is no viewer address', async () => {
+		const { handler } = setup();
+		expect((await handler(postInquiry({}, noAddress))).statusCode).toBe(200);
+		expect(logs.entries()).toEqual([
+			{ event: 'inquiry.no_client_address' },
+			{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'sent', preferred: true, goals: true, sharedBucket: true }
+		]);
+	});
+
+	it('says so for an address it cannot read', async () => {
+		const { handler } = setup();
+		await handler(postInquiry({}, { headers: { [VIEWER_ADDRESS_HEADER]: 'not-an-address' } }));
+		expect(logs.events()).toEqual(['inquiry.no_client_address', 'inquiry.accepted']);
+		expect(logs.entries()[1].sharedBucket).toBe(true);
+	});
+
+	it('flags the rate-limited and global-cap lines too', async () => {
+		const limited = setup({ env: { ...testEnv, RATE_IP_MAX: '1' } });
+		await limited.handler(postInquiry({}, noAddress));
+		expect((await limited.handler(postInquiry({}, noAddress))).statusCode).toBe(429);
+		expect(logs.entries().slice(-2)).toEqual([
+			{ event: 'inquiry.no_client_address' },
+			{ event: 'inquiry.rate_limited', window: 'hour', retryAfter: 2400, sharedBucket: true }
+		]);
+
+		const capped = setup({ env: { ...testEnv, RATE_GLOBAL_DAILY_MAX: '1' } });
+		await capped.handler(postInquiry({}, noAddress));
+		expect((await capped.handler(postInquiry({}, noAddress))).statusCode).toBe(503);
+		expect(logs.entries().slice(-2)).toEqual([
+			{ event: 'inquiry.no_client_address' },
+			{ event: 'inquiry.global_cap', retryAfter: 49200, sharedBucket: true }
+		]);
+	});
+
+	it('says nothing of the kind when the visitor has an address', async () => {
+		const { handler } = setup({ env: { ...testEnv, RATE_IP_MAX: '1' } });
+		await handler(postInquiry());
+		await handler(postInquiry());
+		expect(logs.events()).toEqual(['inquiry.accepted', 'inquiry.rate_limited']);
+		for (const entry of logs.entries()) expect('sharedBucket' in entry).toBe(false);
+	});
+
+	it('does not log it for requests that never reach the limits', async () => {
+		const { handler } = setup();
+		await handler(postInquiry({ website: 'x' }, noAddress));
+		await handler(postInquiry({ email: 'nope' }, noAddress));
+		await handler(makeEvent({ method: 'GET', path: '/api/health', ...noAddress }));
+		expect(logs.events()).toEqual(['inquiry.dropped', 'inquiry.invalid']);
+	});
+});
+
+describe('fallback when the store is down', () => {
+	const down = () => ({ increment: vi.fn().mockRejectedValue(Object.assign(new Error('down'), { name: 'RateStoreDeadlineExceeded' })) });
+
+	it('lets twenty requests an hour through per instance, then answers 503', async () => {
+		let now = NOW;
+		const { handler, sent } = setup({ store: down(), now: () => now });
+		for (let i = 0; i < 20; i++) {
+			expect((await handler(postInquiry())).statusCode, String(i)).toBe(200);
+			now += 1000;
+		}
+		expect(sent).toHaveLength(40);
+
+		const result = await handler(postInquiry());
+		expect(result.statusCode).toBe(503);
+		expect(bodyOf(result)).toEqual({ ok: false, error: 'unavailable' });
+		expect(sent).toHaveLength(40);
+		expect(logs.entries().slice(-5)).toEqual([
+			{ event: 'inquiry.rate_store_error', stage: 'ip', error: 'RateStoreDeadlineExceeded' },
+			{ event: 'inquiry.rate_store_error', stage: 'ip_day', error: 'RateStoreDeadlineExceeded' },
+			{ event: 'inquiry.rate_store_error', stage: 'global', error: 'RateStoreDeadlineExceeded' },
+			{ event: 'inquiry.rate_store_error', stage: 'recipient', error: 'RateStoreDeadlineExceeded' },
+			{ event: 'inquiry.rate_store_error', fallback: 'blocked' }
+		]);
+
+		// The hour rolls on: the first request's place comes free.
+		now = NOW + 3_600_000;
+		expect((await handler(postInquiry())).statusCode).toBe(200);
+		expect((await handler(postInquiry())).statusCode).toBe(503);
+	});
+
+	it('applies only while the store is failing: a healthy store is never held to twenty', async () => {
+		const env = { ...testEnv, RATE_IP_MAX: '100', RATE_IP_DAILY_MAX: '100', RATE_EMAIL_DAILY_MAX: '100' };
+		const { handler } = setup({ env });
+		for (let i = 0; i < 30; i++) expect((await handler(postInquiry())).statusCode).toBe(200);
+		expect(logs.events().every((event) => event === 'inquiry.accepted')).toBe(true);
+	});
+
+	it('keeps its count per instance of the handler', async () => {
+		const first = setup({ store: down() });
+		for (let i = 0; i < 20; i++) await first.handler(postInquiry());
+		expect((await first.handler(postInquiry())).statusCode).toBe(503);
+		expect((await setup({ store: down() }).handler(postInquiry())).statusCode).toBe(200);
 	});
 });
 

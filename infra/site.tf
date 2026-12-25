@@ -407,15 +407,23 @@ resource "aws_cloudfront_distribution" "site" {
     compress        = true
 
     cache_policy_id            = local.cloudfront_caching_disabled_policy_id
-    origin_request_policy_id   = aws_cloudfront_origin_request_policy.inquiry_api.id
+    origin_request_policy_id   = local.cloudfront_all_viewer_except_host_policy_id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.inquiry_api.id
 
-    # No function_association, on purpose. The viewer-request function is
-    # written for pages: it would answer `POST /api/inquiry` with a redirect
-    # to `/api/inquiry/`, and a request on www with a redirect to the apex,
-    # and a redirected POST arrives as a GET. So the API answers on both
-    # hostnames as it is asked. That is harmless: no page is served from www
-    # to post from there, and the function checks the Origin header itself.
+    # The API's own function (inquiry.tf), which only writes the visitor's
+    # address into a header for the rate limit. It must stay attached: without
+    # it a visitor could write that header themselves.
+    #
+    # Not the pages' viewer-request function, on purpose. That one would
+    # answer `POST /api/inquiry` with a redirect to `/api/inquiry/`, and a
+    # request on www with a redirect to the apex, and a redirected POST
+    # arrives as a GET. So the API answers on both hostnames as it is asked.
+    # That is harmless: no page is served from www to post from there, and
+    # the inquiry function checks the Origin header itself.
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.inquiry_api_viewer_request.arn
+    }
   }
 
   # A missing object comes back from S3 as 403, not 404: CloudFront has no

@@ -29,15 +29,6 @@ locals {
   inquiry_owner_address = coalesce(var.inquiry_owner_email, "contact@${var.domain_name}")
 
   inquiry_origin_id = "lambda-inquiry"
-
-  # What the API behavior passes to the function; the reasons are on the
-  # policy below.
-  inquiry_forwarded_headers = [
-    "CloudFront-Viewer-Address",
-    "Content-Type",
-    "Origin",
-    "x-amz-content-sha256",
-  ]
 }
 
 # --- Rate-limit table --------------------------------------------------------
@@ -253,6 +244,8 @@ resource "aws_lambda_function" "inquiry" {
       # Lambda environment values are strings.
       RATE_IP_MAX            = tostring(var.inquiry_rate_ip_max)
       RATE_IP_WINDOW_SECONDS = tostring(var.inquiry_rate_ip_window_seconds)
+      RATE_IP_DAILY_MAX      = tostring(var.inquiry_rate_ip_daily_max)
+      RATE_EMAIL_DAILY_MAX   = tostring(var.inquiry_rate_email_daily_max)
       RATE_GLOBAL_DAILY_MAX  = tostring(var.inquiry_rate_global_daily_max)
 
       # The site a form post must come from: the function checks the Origin
@@ -335,48 +328,74 @@ locals {
   cloudfront_caching_disabled_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 }
 
-# What reaches the function: the body, the path, and four headers.
+# What reaches the function: AWS's managed AllViewerExceptHostHeader origin
+# request policy, which forwards every header, cookie and query string the
+# visitor sent except Host. It is the policy AWS wrote for this origin:
 #
-#   x-amz-content-sha256       The SHA-256 of the body, which the form computes
-#                              and sends. CloudFront signs the request with it,
-#                              and Lambda refuses a signed POST whose payload
-#                              hash is not stated or does not match the body.
-#   Content-Type               The function accepts JSON only.
-#   Origin                     The function refuses a post from another site.
-#   CloudFront-Viewer-Address  The visitor's address as CloudFront saw the
-#                              connection. The rate limit is keyed on it
-#                              because a visitor cannot set it; X-Forwarded-For
-#                              arrives with whatever the visitor put in it.
+#   "This policy is intended for use with Amazon API Gateway, AWS Lambda
+#   function URL, and Lambda Web Function origins. These origins expect the
+#   Host header to contain the origin domain name, not the domain name of the
+#   CloudFront distribution. Forwarding the Host header from the viewer
+#   request to these origins can prevent them from working."
+#   https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html#managed-origin-request-policy-all-viewer-except-host-header
 #
-# Not the viewer's Host. A Function URL routes on its own hostname and the
-# signature is made for that hostname, so a forwarded `Host: <domain>` would
-# be refused. With Host left out, CloudFront sends the origin's name.
+# With the viewer's Host left out, CloudFront sends the origin's own name,
+# which is the name the request is signed for.
 #
-# Why not the managed AllViewerExceptHostHeader policy: it forwards viewer
-# headers only, and CloudFront-Viewer-Address is one CloudFront adds on
-# request. The setting that adds CloudFront headers to "all viewer headers"
-# cannot leave Host out, so the two needs meet only in an explicit list. The
-# list is also the tighter choice: no cookies, no query string, and no header
-# the function does not read.
-resource "aws_cloudfront_origin_request_policy" "inquiry_api" {
-  name    = "${local.inquiry_name}-api"
-  comment = "Forwards to the ${var.domain_name} inquiry function only what it reads"
+# Of what it forwards, the function reads three headers:
+#
+#   x-amz-content-sha256  The SHA-256 of the body, which the form computes and
+#                         sends: "your users must compute the SHA256 of the
+#                         body and include the payload hash value of the
+#                         request body in the x-amz-content-sha256 header when
+#                         sending the request to CloudFront. Lambda doesn't
+#                         support unsigned payloads."
+#                         https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html
+#   Content-Type          The function accepts JSON only.
+#   Origin                The function refuses a post from another site.
+#
+# and a fourth that the function below writes, True-Client-IP.
+#
+# Why not a policy of this module's own that lists just those headers. One
+# was written first: a `whitelist` of Content-Type, Origin,
+# x-amz-content-sha256 and the CloudFront-added CloudFront-Viewer-Address. It
+# is tighter, and AWS's pages do not say it works. They say a viewer must
+# send x-amz-content-sha256; they do not say whether an origin request policy
+# may name it, nor whether CloudFront's signer still sees it when a list
+# leaves the other viewer headers out. A policy CloudFront refuses fails the
+# apply, and one that drops the hash fails every POST with Lambda's 403. The
+# managed policy is the documented arrangement, so it is the one used. The
+# cost is that cookies, the query string and every other viewer header reach
+# the function too; it ignores them, and X-Forwarded-For above all
+# (api/src/clientAddress.ts).
+#
+# By ID, like the cache policy above and for the same reasons; the ID is on
+# the page quoted above.
+locals {
+  cloudfront_all_viewer_except_host_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+}
 
-  headers_config {
-    header_behavior = "whitelist"
-
-    headers {
-      items = local.inquiry_forwarded_headers
-    }
-  }
-
-  cookies_config {
-    cookie_behavior = "none"
-  }
-
-  query_strings_config {
-    query_string_behavior = "none"
-  }
+# Who is asking, for the rate limit. The managed policy passes on viewer
+# headers, and a visitor can write any of those, so the address is put there
+# by a CloudFront Function on the way in: it sets True-Client-IP from the
+# connection CloudFront accepted, replacing whatever the request carried
+# under that name. The code, the reasons and the two AWS pages it follows are
+# in the function file. A header set at viewer-request is part of the viewer
+# request from then on, so the policy above forwards it.
+#
+# CloudFront-Viewer-Address would be the same fact without a function, but
+# the documented ways to ask for it are a header list (see above) or "all
+# viewer headers and these CloudFront headers", which cannot leave Host out.
+#
+# `publish` puts it straight on the LIVE stage, the only stage a distribution
+# can use. CloudFront Functions bill per invocation with 2 million a month
+# always free (README.md § What it adds to the bill).
+resource "aws_cloudfront_function" "inquiry_api_viewer_request" {
+  name    = "${local.inquiry_name}-api-viewer-request"
+  runtime = "cloudfront-js-2.0"
+  comment = "Sets True-Client-IP from the connection for the ${var.domain_name} inquiry API"
+  publish = true
+  code    = file("${path.module}/functions/api-viewer-request.js")
 }
 
 # The site's policy (site.tf) is written for HTML. The API answers JSON, which

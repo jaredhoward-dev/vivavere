@@ -20,6 +20,13 @@
 #     it twice over: DKIM signs with d=<domain>, and the MAIL FROM is a
 #     subdomain of the From domain, which DMARC's default relaxed alignment
 #     accepts.
+#     Raising var.dmarc_policy to `quarantine` or `reject` therefore does not
+#     touch this mail: DMARC asks for one aligned pass, and the DKIM one is an
+#     exact match of the From domain, so it would hold under strict alignment
+#     (`adkim=s`) too. Only the SPF pass depends on relaxed alignment
+#     (`send.<domain>` is not `<domain>`), and email.tf's record sets neither
+#     `adkim` nor `aspf`. The one way to break it is to send before DKIM has
+#     verified, which SES refuses anyway.
 #   - No name and type is used twice. The DKIM CNAMEs sit at
 #     `<token>._domainkey`, beside Migadu's `key1`..`key3._domainkey`, under
 #     names SES generates (32 random characters). `send.<domain>` holds
@@ -47,13 +54,17 @@ locals {
   ses_mail_from_domain = "send.${var.domain_name}"
 
   # The domain Easy DKIM CNAMEs point into. Most regions, us-east-1 among
-  # them, share `dkim.amazonses.com`; the opt-in regions below have their own
-  # (AWS General Reference, SES endpoints and quotas, "DKIM domains"). A wrong
-  # target leaves the identity pending for ever, so the region is looked up
-  # rather than the common value assumed.
+  # them, share `dkim.amazonses.com`; the regions below have their own. A
+  # wrong target leaves the identity pending for ever, so the region is looked
+  # up rather than the common value assumed. The list is the "DKIM domains"
+  # table of the AWS General Reference as of 2026-12; a region AWS opens
+  # later is missing from it until someone adds it:
+  # https://docs.aws.amazon.com/general/latest/gr/ses.html#ses_dkim_domains
   ses_regional_dkim_regions = [
-    "af-south-1", "ap-northeast-3", "ap-south-2", "ap-southeast-3", "ap-southeast-5",
-    "ca-west-1", "eu-central-2", "eu-south-1", "il-central-1", "me-central-1",
+    "af-south-1", "ap-east-2", "ap-northeast-3", "ap-south-2", "ap-southeast-3",
+    "ap-southeast-4", "ap-southeast-5", "ap-southeast-6", "ap-southeast-7",
+    "ca-west-1", "eu-central-2", "eu-south-1", "eu-south-2", "il-central-1",
+    "me-central-1", "mx-central-1", "us-gov-east-1",
   ]
   ses_dkim_domain = contains(local.ses_regional_dkim_regions, var.aws_region) ? "dkim.${var.aws_region}.amazonses.com" : "dkim.amazonses.com"
 }
@@ -156,6 +167,12 @@ resource "aws_route53_record" "ses_mail_from_spf" {
 # set the message names: exactly those two ARNs, and only with the From
 # address the function is configured with. Any other From on the domain
 # (contact@, a mailbox's owner) is refused by IAM, whatever the code asks for.
+#
+# The function sends as `"<name>" <address>`. `ses:FromAddress` is the address
+# alone; the name is a separate key, `ses:FromDisplayName`, left unrestricted
+# because var.inquiry_from_name is free text and no permission hangs on it
+# (SES Developer Guide, "Restricting Email Addresses"):
+# https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html#iam-and-ses-restrict-addresses
 #
 # While the account is in the sandbox SES also authorizes against the
 # recipient's verified identity. For an owner address on the domain that is

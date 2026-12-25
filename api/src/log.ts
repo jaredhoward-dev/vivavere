@@ -12,6 +12,8 @@ export type LogEvent =
 	| 'inquiry.global_cap'
 	| 'inquiry.owner_send_failed'
 	| 'inquiry.confirmation_failed'
+	| 'inquiry.confirmation_skipped'
+	| 'inquiry.no_client_address'
 	| 'inquiry.rate_store_error'
 	| 'inquiry.misconfigured'
 	| 'inquiry.error';

@@ -77,17 +77,29 @@ function wellFormed(value: string): string {
 	return value.replace(/\p{Surrogate}/gu, '\uFFFD');
 }
 
-/** C0 and C1 control characters, DEL included, except tab and line feed. */
-const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
+/**
+ * What is taken out of every value: C0 and C1 control characters (DEL
+ * included, tab and line feed kept), and Unicode format characters (`Cf`):
+ * the right-to-left overrides and isolates, zero-width spaces and joiners,
+ * the byte order mark, the soft hyphen. Those are invisible and can make text
+ * read as something other than what was typed (a reversed file name, a link
+ * that looks like another), and the owner reads these values in an email.
+ *
+ * The trade-off: a zero-width joiner also holds some emoji sequences together
+ * (a family, a profession) and shapes letters in a few scripts, so those fall
+ * apart into their parts or lose a ligature. For a booking note that is an
+ * acceptable price; the letters themselves are all kept.
+ */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]|\p{Cf}/gu;
 
-/** One trimmed line with no control characters: nothing here can break a mail header. */
+/** One trimmed line with no control or format characters: nothing here can break a mail header. */
 export function cleanLine(value: string): string {
 	// oneLine first: it turns every kind of line break (and tab) into a space,
 	// so what the strip removes afterwards never glues two words together.
 	return oneLine(oneLine(wellFormed(value)).replace(CONTROL_CHARACTERS, ''));
 }
 
-/** Trimmed free text: line breaks become `\n`, other control characters go. */
+/** Trimmed free text: line breaks become `\n`, other control characters and format characters go. */
 export function cleanText(value: string): string {
 	return wellFormed(value)
 		.replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')

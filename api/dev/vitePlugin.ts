@@ -19,6 +19,7 @@ import type { LambdaFunctionURLEvent } from 'aws-lambda';
 import type { Plugin } from 'vite';
 import { INQUIRY_MAX_BODY_BYTES } from '../../src/lib/inquiryContract.ts';
 import { createInquiryHandler, type InquiryHandler } from '../src/app.ts';
+import { VIEWER_ADDRESS_HEADER } from '../src/clientAddress.ts';
 import type { Env } from '../src/config.ts';
 import { consoleMailer, type Mailer } from '../src/mailer.ts';
 import { memoryRateStore, type RateStore } from '../src/rateLimit.ts';
@@ -78,6 +79,10 @@ export function createDevHandler(options: DevApiOptions = {}): (origin: string) 
 			RATE_IP_MAX: process.env.RATE_IP_MAX || '30',
 			RATE_IP_WINDOW_SECONDS: process.env.RATE_IP_WINDOW_SECONDS,
 			RATE_GLOBAL_DAILY_MAX: process.env.RATE_GLOBAL_DAILY_MAX,
+			// Roomier than production's 10 and 2, so trying the form over and
+			// over in dev does not trip a daily limit.
+			RATE_IP_DAILY_MAX: process.env.RATE_IP_DAILY_MAX || '200',
+			RATE_EMAIL_DAILY_MAX: process.env.RATE_EMAIL_DAILY_MAX || '50',
 			SITE_ORIGIN: origin
 		};
 		return createInquiryHandler({ env: () => env, mailer: () => mailer, rateStore: () => store });
@@ -98,12 +103,12 @@ async function readBody(request: IncomingMessage): Promise<string> {
 }
 
 /**
- * The address the way CloudFront writes `CloudFront-Viewer-Address`: an IPv6
- * address bare, then a colon and the port.
+ * The address the way the CloudFront Function on /api/* writes
+ * `True-Client-IP` (infra/functions/api-viewer-request.js): bare, with no
+ * port and no brackets.
  */
 function viewerAddress(request: IncomingMessage): string {
-	const address = request.socket.remoteAddress ?? '127.0.0.1';
-	return `${address}:${request.socket.remotePort ?? 0}`;
+	return request.socket.remoteAddress ?? '127.0.0.1';
 }
 
 /** Turns a Node request into the event a function URL would deliver (payload format 2.0). */
@@ -113,8 +118,8 @@ export async function toFunctionUrlEvent(request: IncomingMessage): Promise<Lamb
 	for (const [name, value] of Object.entries(request.headers)) {
 		if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(',') : value;
 	}
-	// CloudFront sets this itself and discards whatever a viewer sent.
-	headers['cloudfront-viewer-address'] = viewerAddress(request);
+	// The CloudFront Function sets this itself and discards whatever a viewer sent.
+	headers[VIEWER_ADDRESS_HEADER] = viewerAddress(request);
 	const method = request.method ?? 'GET';
 	const body = method === 'GET' || method === 'HEAD' ? undefined : await readBody(request);
 	return {

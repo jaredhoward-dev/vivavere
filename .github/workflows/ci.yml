@@ -133,7 +133,7 @@ jobs:
       # The CloudFront viewer-request function (www redirect, index.html
       # rewrite) has no other runtime check before it is applied.
       - name: CloudFront function tests
-        run: node --test infra/functions/viewer-request.test.mjs
+        run: node --test infra/functions/viewer-request.test.mjs infra/functions/api-viewer-request.test.mjs
 
       # The site is first-party only: fonts are self-hosted and nothing loads
       # from a CDN (CLAUDE.md § Website). A hit here means the built pages

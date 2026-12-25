@@ -145,17 +145,20 @@ describe('legal pages', () => {
 			// Spam protection, including the counters derived from the IP address.
 			'a hidden field that people never see',
 			'how quickly the form was filled in',
-			'a short-lived counter',
+			'short-lived counters',
 			'one-way code made from your IP address',
+			'or from the email address you gave',
 			'does not save the IP address itself',
-			'expires after about a day',
+			'set to expire after about a day',
+			'usually within a few days after that',
 			'no CAPTCHA and no outside anti-spam service',
 			// Logs, suppression, processors, retention.
 			'It does not contain your name, your email address or anything you wrote',
 			'deleted automatically after thirty days',
 			'do-not-send list',
 			'My email hosting provider stores the messages in my mailbox',
-			'I do not pass your booking request to anyone else',
+			'I do not give your booking request to anyone else, except the two companies above',
+			'until it is taken off',
 			'for as long as I need them to reply to you and to work with you',
 			// Health details stay out of the form.
 			'leave diagnoses, medications and medical history out of the form',

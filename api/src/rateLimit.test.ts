@@ -1,97 +1,309 @@
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { describe, expect, it, vi } from 'vitest';
-import { checkRateLimits, globalKey, ipKey, memoryRateStore, type RateSettings, type RateStore } from './rateLimit.ts';
+import { hashBucket } from './clientAddress.ts';
+import {
+	checkRateLimits,
+	FALLBACK_MAX_PER_HOUR,
+	fallbackFloor,
+	globalKey,
+	ipDayKey,
+	ipKey,
+	memoryRateStore,
+	recipientKey,
+	type FallbackFloor,
+	type RateStage,
+	type RateSettings,
+	type RateStore
+} from './rateLimit.ts';
 import { dynamoRateStore, RATE_STORE_DEADLINE_ERROR } from './rateStore.dynamo.ts';
 
 const settings: RateSettings = {
 	rateKeySalt: 'test-salt-0123456789abcdef',
 	rateIpMax: 3,
 	rateIpWindowSeconds: 3600,
-	rateGlobalDailyMax: 5
+	rateIpDailyMax: 6,
+	rateGlobalDailyMax: 8,
+	rateEmailDailyMax: 2
 };
 
 /** 2026-03-10T10:20:00Z: twenty minutes into an hour window. */
 const NOW = Date.UTC(2026, 2, 10, 10, 20, 0);
+const HOUR = 3_600_000;
+/** Seconds from NOW to the next UTC midnight. */
+const TO_MIDNIGHT = 13 * 3600 + 40 * 60;
 
-function check(store: RateStore, bucket = 'v4:198.51.100.7', now = NOW, onStoreError = vi.fn()) {
-	return checkRateLimits({ store, settings, bucket, now, onStoreError });
+const ALLOWED = { outcome: 'allowed', confirmation: 'send' };
+
+interface CheckOptions {
+	bucket?: string;
+	recipient?: string | null;
+	now?: number;
+	onStoreError?: (stage: RateStage, error: unknown) => void;
+	fallback?: FallbackFloor;
+	settings?: RateSettings;
+}
+
+/** Each call is a different recipient unless one is named, so only the limit under test is in play. */
+let recipients = 0;
+function check(store: RateStore, options: CheckOptions = {}) {
+	return checkRateLimits({
+		store,
+		settings: options.settings ?? settings,
+		bucket: options.bucket ?? 'v4:198.51.100.7',
+		recipient: options.recipient === undefined ? `visitor${recipients++}@example.org` : options.recipient,
+		now: options.now ?? NOW,
+		fallback: options.fallback ?? fallbackFloor(),
+		onStoreError: options.onStoreError ?? vi.fn()
+	});
+}
+
+/** A store whose counts are chosen per key prefix; a missing prefix counts 1, an Error is thrown. */
+function scripted(counts: Partial<Record<'ip' | 'ipday' | 'global' | 'to', number | Error>>) {
+	const calls: [string, number][] = [];
+	const store: RateStore = {
+		async increment(key, expiresAt) {
+			calls.push([key, expiresAt]);
+			const value = counts[key.split('#')[0] as keyof typeof counts] ?? 1;
+			if (value instanceof Error) throw value;
+			return value;
+		}
+	};
+	return { store, calls, prefixes: () => calls.map(([key]) => key.split('#')[0]) };
 }
 
 describe('keys', () => {
-	it('the address key holds an HMAC and the window start, never the address', () => {
-		const key = ipKey('v4:198.51.100.7', settings.rateKeySalt, 1_773_136_800);
-		expect(key).toMatch(/^ip#[0-9a-f]{32}#1773136800$/);
-		expect(key).not.toContain('198.51');
-		expect(key).not.toBe(ipKey('v4:198.51.100.7', 'another-salt-0123456789', 1_773_136_800));
+	it('the address keys hold an HMAC and the window, never the address', () => {
+		const hourly = ipKey('v4:198.51.100.7', settings.rateKeySalt, 1_773_136_800);
+		expect(hourly).toMatch(/^ip#[0-9a-f]{32}#1773136800$/);
+		expect(hourly).not.toContain('198.51');
+		expect(hourly).not.toBe(ipKey('v4:198.51.100.7', 'another-salt-0123456789', 1_773_136_800));
+
+		const daily = ipDayKey('v4:198.51.100.7', settings.rateKeySalt, NOW / 1000);
+		expect(daily).toBe(`ipday#${hashBucket('v4:198.51.100.7', settings.rateKeySalt)}#2026-03-10`);
+		expect(daily).not.toContain('198.51');
 	});
 
 	it('the global key is the UTC day', () => {
 		expect(globalKey(Date.UTC(2026, 2, 10, 23, 59, 59) / 1000)).toBe('global#2026-03-10');
 		expect(globalKey(Date.UTC(2026, 2, 11, 0, 0, 0) / 1000)).toBe('global#2026-03-11');
 	});
+
+	it('the recipient key is an HMAC of the trimmed, lower-cased address and the UTC day', () => {
+		const key = recipientKey('ada@example.org', settings.rateKeySalt, NOW / 1000);
+		expect(key).toBe(`to#${hashBucket('ada@example.org', settings.rateKeySalt)}#2026-03-10`);
+		expect(key).toMatch(/^to#[0-9a-f]{32}#2026-03-10$/);
+		expect(key).not.toContain('ada');
+		expect(key).not.toContain('example');
+		expect(recipientKey('  Ada@Example.ORG ', settings.rateKeySalt, NOW / 1000)).toBe(key);
+		expect(recipientKey('eve@example.org', settings.rateKeySalt, NOW / 1000)).not.toBe(key);
+		expect(recipientKey('ada@example.org', 'another-salt-0123456789', NOW / 1000)).not.toBe(key);
+		expect(recipientKey('ada@example.org', settings.rateKeySalt, NOW / 1000 + 86_400)).not.toBe(key);
+	});
 });
 
-describe('checkRateLimits', () => {
-	it('allows up to the per-address limit, then refuses with the time left in the window', async () => {
+describe('checkRateLimits: per address', () => {
+	it('allows up to the hourly limit, then refuses with the time left in the window', async () => {
 		const store = memoryRateStore(() => NOW);
-		for (let i = 0; i < settings.rateIpMax; i++) expect(await check(store)).toEqual({ outcome: 'allowed' });
-		expect(await check(store)).toEqual({ outcome: 'ip_limited', retryAfter: 40 * 60 });
+		for (let i = 0; i < settings.rateIpMax; i++) expect(await check(store)).toEqual(ALLOWED);
+		expect(await check(store)).toEqual({ outcome: 'ip_limited', window: 'hour', retryAfter: 40 * 60 });
 	});
 
 	it('counts each address on its own and starts again in the next window', async () => {
 		const store = memoryRateStore(() => NOW);
 		for (let i = 0; i < settings.rateIpMax; i++) await check(store);
 		expect((await check(store)).outcome).toBe('ip_limited');
-		expect((await check(store, 'v4:203.0.113.5')).outcome).toBe('allowed');
-		expect((await check(store, 'v4:198.51.100.7', NOW + 40 * 60 * 1000)).outcome).toBe('allowed');
+		expect((await check(store, { bucket: 'v4:203.0.113.5' })).outcome).toBe('allowed');
+		expect((await check(store, { now: NOW + 40 * 60 * 1000 })).outcome).toBe('allowed');
 	});
 
-	it('does not count a refused address against the daily cap', async () => {
-		const increment = vi.fn(async (key: string) => (key.startsWith('ip#') ? 99 : 1));
-		expect((await check({ increment })).outcome).toBe('ip_limited');
-		expect(increment).toHaveBeenCalledTimes(1);
+	it('refuses past the daily ceiling, until UTC midnight, even at a polite hourly rate', async () => {
+		const store = memoryRateStore(() => NOW);
+		// Three an hour, two hours running: six, the day's allowance.
+		for (const hour of [0, 1]) {
+			for (let i = 0; i < 3; i++) expect((await check(store, { now: NOW + hour * HOUR })).outcome).toBe('allowed');
+		}
+		const later = NOW + 2 * HOUR;
+		expect(await check(store, { now: later })).toEqual({ outcome: 'ip_limited', window: 'day', retryAfter: TO_MIDNIGHT - 2 * 3600 });
+		// Another address is untouched, and so is this one tomorrow.
+		expect((await check(store, { now: later, bucket: 'v4:203.0.113.5' })).outcome).toBe('allowed');
+		expect((await check(store, { now: Date.UTC(2026, 2, 11, 0, 0, 1) })).outcome).toBe('allowed');
 	});
 
+	it('one address cannot use up the global cap: its daily ceiling stops it first', async () => {
+		const store = memoryRateStore(() => NOW);
+		let allowed = 0;
+		for (let hour = 0; hour < 10; hour++) {
+			for (let i = 0; i < 5; i++) {
+				if ((await check(store, { now: NOW + hour * HOUR })).outcome === 'allowed') allowed++;
+			}
+		}
+		// Fewer than the ceiling, in fact: the hourly and daily counts go up
+		// together, so the tries the hourly limit refused used up the day too.
+		expect(allowed).toBe(4);
+		expect(allowed).toBeLessThanOrEqual(settings.rateIpDailyMax);
+		expect(allowed).toBeLessThan(settings.rateGlobalDailyMax);
+		// Everyone else still gets through.
+		expect((await check(store, { now: NOW + 9 * HOUR, bucket: 'v4:203.0.113.5' })).outcome).toBe('allowed');
+	});
+
+	it('counts a request the hourly limit refused toward the day as well (accepted, see rateLimit.ts)', async () => {
+		const { store, prefixes } = scripted({ ip: 99 });
+		expect((await check(store)).outcome).toBe('ip_limited');
+		expect(prefixes()).toContain('ipday');
+	});
+
+	it('reports the hourly limit when both are passed (the shorter wait)', async () => {
+		const { store } = scripted({ ip: 99, ipday: 99 });
+		expect(await check(store)).toMatchObject({ outcome: 'ip_limited', window: 'hour' });
+	});
+
+	it('does not count a refused address against the global cap or the recipient', async () => {
+		for (const counts of [{ ip: 99 }, { ipday: 99 }]) {
+			const { store, prefixes } = scripted(counts);
+			expect((await check(store)).outcome).toBe('ip_limited');
+			expect(prefixes()).toEqual(['ip', 'ipday']);
+		}
+	});
+});
+
+describe('checkRateLimits: everyone', () => {
 	it('refuses everyone once the daily cap is reached, until the next UTC day', async () => {
 		const store = memoryRateStore(() => NOW);
 		for (let i = 0; i < settings.rateGlobalDailyMax; i++) {
-			expect((await check(store, `v4:203.0.113.${i}`)).outcome).toBe('allowed');
+			expect((await check(store, { bucket: `v4:203.0.113.${i}` })).outcome).toBe('allowed');
 		}
-		expect(await check(store, 'v4:203.0.113.200')).toEqual({ outcome: 'global_cap', retryAfter: 13 * 3600 + 40 * 60 });
-		const tomorrow = Date.UTC(2026, 2, 11, 0, 0, 1);
-		expect((await check(store, 'v4:203.0.113.200', tomorrow)).outcome).toBe('allowed');
+		expect(await check(store, { bucket: 'v4:203.0.113.200' })).toEqual({ outcome: 'global_cap', retryAfter: TO_MIDNIGHT });
+		expect((await check(store, { bucket: 'v4:203.0.113.200', now: Date.UTC(2026, 2, 11, 0, 0, 1) })).outcome).toBe('allowed');
 	});
 
-	it('sets expiries just past the window and a day past the day', async () => {
-		const increment = vi.fn(async (_key: string, _expiresAt: number) => 1);
-		await check({ increment });
+	it('refuses at the cap whatever the recipient count says', async () => {
+		const { store } = scripted({ global: 99, to: 99 });
+		expect((await check(store)).outcome).toBe('global_cap');
+	});
+});
+
+describe('checkRateLimits: per recipient', () => {
+	it('lets the daily number of confirmations go to one address, then says to skip', async () => {
+		const store = memoryRateStore(() => NOW);
+		const to = (bucket: string, now = NOW) => check(store, { recipient: 'victim@example.net', bucket, now });
+		expect(await to('v4:203.0.113.1')).toEqual({ outcome: 'allowed', confirmation: 'send' });
+		expect(await to('v4:203.0.113.2')).toEqual({ outcome: 'allowed', confirmation: 'send' });
+		// Still allowed (the owner is told), from any address; only the confirmation is held back.
+		expect(await to('v4:203.0.113.3')).toEqual({ outcome: 'allowed', confirmation: 'skip' });
+		expect(await to('v4:203.0.113.1')).toEqual({ outcome: 'allowed', confirmation: 'skip' });
+		// Case and spaces do not make a new recipient.
+		expect(await check(store, { recipient: ' VICTIM@example.NET ', bucket: 'v4:203.0.113.4' })).toEqual({ outcome: 'allowed', confirmation: 'skip' });
+		// Another recipient is untouched, and so is this one tomorrow.
+		expect(await check(store, { recipient: 'other@example.net', bucket: 'v4:203.0.113.5' })).toEqual(ALLOWED);
+		expect(await to('v4:203.0.113.1', Date.UTC(2026, 2, 11, 0, 0, 1))).toEqual(ALLOWED);
+	});
+
+	it('keeps no count when there is nowhere to send a confirmation', async () => {
+		const { store, prefixes } = scripted({});
+		expect(await check(store, { recipient: null })).toEqual(ALLOWED);
+		expect(prefixes()).toEqual(['ip', 'ipday', 'global']);
+	});
+});
+
+describe('checkRateLimits: the counting itself', () => {
+	it('makes two round trips of two counts each, with the right keys and expiries', async () => {
+		const order: string[] = [];
+		const store: RateStore = {
+			async increment(key) {
+				order.push(`start ${key.split('#')[0]}`);
+				await new Promise((done) => setTimeout(done, 5));
+				order.push(`end ${key.split('#')[0]}`);
+				return 1;
+			}
+		};
+		await check(store);
+		// Each pair starts together; the second pair waits for the first.
+		expect(order).toEqual(['start ip', 'start ipday', 'end ip', 'end ipday', 'start global', 'start to', 'end global', 'end to']);
+
+		const { store: recording, calls } = scripted({});
+		await check(recording, { recipient: 'ada@example.org' });
 		const windowStart = Date.UTC(2026, 2, 10, 10, 0, 0) / 1000;
-		expect(increment.mock.calls[0]).toEqual([ipKey('v4:198.51.100.7', settings.rateKeySalt, windowStart), windowStart + 3600 + 60]);
-		expect(increment.mock.calls[1]).toEqual(['global#2026-03-10', Date.UTC(2026, 2, 12) / 1000]);
-	});
-
-	it('fails open when the store throws, and reports each failure', async () => {
-		const onStoreError = vi.fn();
-		const error = Object.assign(new Error('boom'), { name: 'ProvisionedThroughputExceededException' });
-		const store: RateStore = { increment: vi.fn().mockRejectedValue(error) };
-		expect(await check(store, 'v4:198.51.100.7', NOW, onStoreError)).toEqual({ outcome: 'allowed' });
-		expect(onStoreError.mock.calls).toEqual([
-			['ip', error],
-			['global', error]
+		const dayExpiry = Date.UTC(2026, 2, 12) / 1000;
+		expect(calls).toEqual([
+			[ipKey('v4:198.51.100.7', settings.rateKeySalt, windowStart), windowStart + 3600 + 60],
+			[ipDayKey('v4:198.51.100.7', settings.rateKeySalt, NOW / 1000), dayExpiry],
+			['global#2026-03-10', dayExpiry],
+			[recipientKey('ada@example.org', settings.rateKeySalt, NOW / 1000), dayExpiry]
 		]);
 	});
+});
 
-	it('still applies the daily cap when only the address count failed', async () => {
+describe('checkRateLimits: when the store fails', () => {
+	const error = Object.assign(new Error('boom'), { name: 'ProvisionedThroughputExceededException' });
+
+	it('fails open, reports each failed count, and draws once on the fallback allowance', async () => {
 		const onStoreError = vi.fn();
-		const store: RateStore = {
-			increment: vi.fn(async (key: string) => {
-				if (key.startsWith('ip#')) throw new Error('boom');
-				return settings.rateGlobalDailyMax + 1;
-			})
-		};
-		expect((await check(store, 'v4:198.51.100.7', NOW, onStoreError)).outcome).toBe('global_cap');
-		expect(onStoreError).toHaveBeenCalledTimes(1);
+		const fallback = { take: vi.fn(() => true) };
+		const { store } = scripted({ ip: error, ipday: error, global: error, to: error });
+		expect(await check(store, { onStoreError, fallback })).toEqual(ALLOWED);
+		expect(onStoreError.mock.calls).toEqual([
+			['ip', error],
+			['ip_day', error],
+			['global', error],
+			['recipient', error]
+		]);
+		expect(fallback.take.mock.calls).toEqual([[NOW]]);
+	});
+
+	it('never touches the fallback allowance while the store answers', async () => {
+		const fallback = { take: vi.fn(() => false) };
+		const store = memoryRateStore(() => NOW);
+		for (let i = 0; i < 3; i++) expect((await check(store, { fallback })).outcome).toBe('allowed');
+		expect((await check(store, { fallback })).outcome).toBe('ip_limited');
+		expect(fallback.take).not.toHaveBeenCalled();
+	});
+
+	it('blocks once the allowance is used up, and lets requests through again as the hour rolls on', async () => {
+		const fallback = fallbackFloor();
+		const { store } = scripted({ ip: error, ipday: error, global: error, to: error });
+		for (let i = 0; i < FALLBACK_MAX_PER_HOUR; i++) {
+			expect((await check(store, { fallback, now: NOW + i * 60_000 })).outcome, String(i)).toBe('allowed');
+		}
+		expect(await check(store, { fallback, now: NOW + 20 * 60_000 })).toEqual({ outcome: 'store_blocked' });
+		expect(await check(store, { fallback, now: NOW + 59 * 60_000 })).toEqual({ outcome: 'store_blocked' });
+		// An hour after the first was let through, its place is free again: one, not twenty.
+		expect((await check(store, { fallback, now: NOW + HOUR })).outcome).toBe('allowed');
+		expect((await check(store, { fallback, now: NOW + HOUR + 1 })).outcome).toBe('store_blocked');
+	});
+
+	it('draws on the allowance when any one count failed', async () => {
+		for (const failing of ['ip', 'ipday', 'global', 'to'] as const) {
+			const fallback = { take: vi.fn(() => false) };
+			const { store } = scripted({ [failing]: error });
+			expect(await check(store, { fallback }), failing).toEqual({ outcome: 'store_blocked' });
+			expect(fallback.take).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it('still applies every limit whose count did answer, without drawing on the allowance', async () => {
+		const fallback = { take: vi.fn(() => true) };
+		expect((await check(scripted({ ip: error, ipday: 99 }).store, { fallback })).outcome).toBe('ip_limited');
+		expect((await check(scripted({ ipday: error, ip: 99 }).store, { fallback })).outcome).toBe('ip_limited');
+		expect((await check(scripted({ ip: error, global: 99 }).store, { fallback })).outcome).toBe('global_cap');
+		expect(fallback.take).not.toHaveBeenCalled();
+		expect(await check(scripted({ ip: error, to: 99 }).store, { fallback })).toEqual({ outcome: 'allowed', confirmation: 'skip' });
+		// The recipient's count failed: the confirmation goes, under the allowance.
+		expect(await check(scripted({ to: error }).store, { fallback })).toEqual(ALLOWED);
+	});
+
+	it('the allowance is twenty an hour', () => {
+		expect(FALLBACK_MAX_PER_HOUR).toBe(20);
+		const floor = fallbackFloor(2, 1000);
+		expect([floor.take(0), floor.take(10), floor.take(20), floor.take(999), floor.take(1000), floor.take(1005), floor.take(1010)]).toEqual([
+			true,
+			true,
+			false,
+			false,
+			true,
+			false,
+			true
+		]);
 	});
 });
 

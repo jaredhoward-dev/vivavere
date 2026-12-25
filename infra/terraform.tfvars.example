@@ -39,6 +39,8 @@ budget_alert_emails = ["alerts@example.com"]
 # inquiry_from_name       = "Viva Vere"
 # inquiry_rate_ip_max            = 5
 # inquiry_rate_ip_window_seconds = 3600
+# inquiry_rate_ip_daily_max      = 10
+# inquiry_rate_email_daily_max   = 2
 # inquiry_rate_global_daily_max  = 100
 # Leave unset on a new account (its concurrency limit is too low to reserve
 # from). 0 switches the form's backend off.

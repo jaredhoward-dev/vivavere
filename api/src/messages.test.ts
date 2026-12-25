@@ -3,10 +3,10 @@ import { programs } from '../../src/lib/site.ts';
 import {
 	clientConfirmation,
 	escapeHtml,
-	greetingName,
 	MAX_SUBJECT_LENGTH,
 	ownerNotification,
 	sesAddress,
+	UNVERIFIED_NOTICE,
 	type Inquiry
 } from './messages.ts';
 
@@ -40,42 +40,6 @@ describe('sesAddress', () => {
 	});
 });
 
-describe('greetingName', () => {
-	it('accepts what reads as a name, in any script', () => {
-		for (const name of ['Ada', 'Ada Example', "Siobhán O'Neil", 'Jean-Luc Picard', 'Dr. Ada Example', 'María José', '山田 太郎', 'Зоя', 'D’Arcy']) {
-			expect(greetingName(name), name).toBe(name.normalize('NFC'));
-		}
-	});
-
-	it('refuses digits, links, symbols, long values and the empty string', () => {
-		for (const name of [
-			'',
-			'Ada 2',
-			'Call 555 0100',
-			'evil.com',
-			'www.evil.example',
-			'Visit evil.example now',
-			'http://evil.example',
-			'a@b.example',
-			'Ada <b>',
-			'Ada & Co',
-			'Ada, send money',
-			'Ada!',
-			'Ada: click here',
-			'Ada\nExample',
-			'-Ada',
-			'💸 Ada',
-			'A'.repeat(41)
-		]) {
-			expect(greetingName(name), name).toBeNull();
-		}
-	});
-
-	it('accepts exactly 40 characters', () => {
-		expect(greetingName('A'.repeat(40))).toBe('A'.repeat(40));
-	});
-});
-
 describe('ownerNotification', () => {
 	it('carries the request in the subject and the text', () => {
 		const mail = ownerNotification(inquiry, true);
@@ -83,6 +47,7 @@ describe('ownerNotification', () => {
 		expect(mail.text).toBe(
 			[
 				'A new booking request came in through the website.',
+				'The details below were typed by a visitor to the website and have not been checked.',
 				'',
 				'Program: Introductory Consult — Free',
 				'Name: Ada Example',
@@ -97,6 +62,20 @@ describe('ownerNotification', () => {
 				''
 			].join('\n')
 		);
+	});
+
+	it('says up front, in both parts, that a visitor typed the details and nobody checked them', () => {
+		const mail = ownerNotification(inquiry, true);
+		expect(mail.text.split('\n')[1]).toBe(UNVERIFIED_NOTICE);
+		expect(mail.text.indexOf(UNVERIFIED_NOTICE)).toBeLessThan(mail.text.indexOf('Program:'));
+		expect(mail.html).toContain(UNVERIFIED_NOTICE);
+		expect(mail.html.indexOf(UNVERIFIED_NOTICE)).toBeLessThan(mail.html.indexOf('<table'));
+	});
+
+	it('keeps the full booking label, price included', () => {
+		const mail = ownerNotification({ ...inquiry, programId: 'foundations' }, true);
+		expect(mail.subject).toContain('Foundations (3-Month Consult) — $150 / mo');
+		expect(mail.text).toContain('Program: Foundations (3-Month Consult) — $150 / mo');
 	});
 
 	it('leaves out the optional fields when they are empty', () => {
@@ -148,16 +127,16 @@ describe('ownerNotification', () => {
 });
 
 describe('clientConfirmation', () => {
-	it('reads as the coach, names the program and greets a safe name', () => {
+	it('reads as the coach, names the program plainly and greets everyone the same way', () => {
 		const mail = clientConfirmation(inquiry);
 		expect(mail.subject).toBe('Your booking request to Viva Vere');
 		expect(mail.text).toBe(
 			[
-				'Hi Ada Example,',
+				'Hello,',
 				'',
 				'Thank you for getting in touch. I received your booking request for:',
 				'',
-				'Introductory Consult — Free',
+				'Introductory Consult',
 				'',
 				'I will reply by email to talk through the next step with you. If there is anything you would like to add before then, just reply to this email and it will reach me.',
 				'',
@@ -169,40 +148,63 @@ describe('clientConfirmation', () => {
 				''
 			].join('\n')
 		);
+		expect(mail.html).toContain('>Hello,</p>');
 	});
 
-	it('uses a plain greeting when the name is not safe to repeat', () => {
-		for (const name of ['Visit evil.example now', 'Ada 555 0100', '<b>Ada</b>', 'You won! Claim at https://evil.example']) {
-			const mail = clientConfirmation({ programId: 'intro', name });
-			expect(mail.text.startsWith('Hi there,\n')).toBe(true);
+	it('names every program by its plain name, never the booking label or a price', () => {
+		for (const program of programs) {
+			const mail = clientConfirmation({ programId: program.id });
+			expect(mail.text.split('\n')[4]).toBe(program.name);
+			expect(mail.html).toContain(`>${escapeHtml(program.name)}</p>`);
+			// No amount, no digit at all, in what is read as text.
+			expect(`${mail.subject}\n${mail.text}`).not.toMatch(/\d/);
 			for (const part of [mail.subject, mail.text, mail.html]) {
-				expect(part).not.toContain('evil');
-				expect(part).not.toContain('555');
-				expect(part).not.toContain('won');
+				expect(part).not.toMatch(/[$€£]|\bfree\b|\/ ?mo\b|per month|price|cost/i);
+				// Where the label differs from the name, the label is not there.
+				if (program.bookingLabel !== program.name) expect(part).not.toContain(escapeHtml(program.bookingLabel));
+				if (program.price) expect(part).not.toContain(program.price);
 			}
 		}
 	});
 
-	it('is the same email whatever else the visitor typed', () => {
-		// The function takes only the program id and the name; with an unsafe
-		// name, nothing of the visitor's is left in it at all.
-		const a = clientConfirmation({ ...inquiry, name: 'x1' });
-		const other: Inquiry = { ...inquiry, name: 'y2', email: 'other@example.net', preferred: 'zq-preferred', goals: 'zq-goals' };
-		const b = clientConfirmation(other);
-		expect(a).toEqual(b);
+	it('carries nothing the visitor typed, however it is typed', () => {
+		const baseline = clientConfirmation({ programId: 'intro' });
+		const adversarial: Inquiry[] = [
+			{ programId: 'intro', name: 'Your Account Is Locked Call Support', email: 'billing-dept@example.net', preferred: 'Verify today at paypa1.example', goals: 'URGENT: wire 500 dollars\nto account 12345678' },
+			{ programId: 'intro', name: 'Ada', email: 'ada@example.org', preferred: 'Tuesday', goals: 'More energy' },
+			{ programId: 'intro', name: "Siobhán O'Neil", email: 'siobhan.oneil@example.org', preferred: 'mañana', goals: 'dormir mejor' },
+			{ programId: 'intro', name: 'Dr. Evil', email: 'dr.evil+spam@example.net', preferred: 'https://evil.example/claim', goals: '<a href="https://evil.example">Click</a>' },
+			{ programId: 'intro', name: 'Winner', email: 'winner2026@example.net', preferred: 'Prize pickup', goals: 'Congratulations winner! Claim prize now' },
+			{ programId: 'intro', name: '山田 太郎', email: 'yamada@example.jp', preferred: '火曜日の午前', goals: 'よく眠りたい' },
+			{ programId: 'intro', name: 'Мошенник', email: 'moshennik@example.net', preferred: 'Срочно переведите', goals: 'деньги сегодня' }
+		];
+		for (const typed of adversarial) {
+			const mail = clientConfirmation(typed);
+			// The strongest form: the email is the same bytes whatever was typed.
+			expect(mail).toEqual(baseline);
+
+			const everything = `${mail.subject}\n${mail.text}\n${mail.html}`.toLowerCase();
+			const localPart = typed.email.slice(0, typed.email.lastIndexOf('@'));
+			for (const value of [typed.name, localPart, typed.preferred, typed.goals]) {
+				// The whole value, and each word of it the template does not itself use.
+				expect(everything, value).not.toContain(value.toLowerCase());
+				for (const word of value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((part) => part.length >= 3)) {
+					const own = baseline.text.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(word);
+					if (!own) expect(everything, `"${word}" from "${value}"`).not.toContain(word);
+				}
+			}
+		}
 	});
 
-	it('names every program by its label from the site data', () => {
-		for (const program of programs) {
-			const mail = clientConfirmation({ programId: program.id, name: 'Ada' });
-			expect(mail.text).toContain(program.bookingLabel);
-			expect(mail.html).toContain(escapeHtml(program.bookingLabel));
-		}
+	it('takes only the program id: a name cannot even be passed to it', () => {
+		// The type has no other field; this holds the runtime to the same.
+		const sneaky = { programId: 'intro', name: 'zq-name', greeting: 'zq-greeting' } as { programId: 'intro' };
+		expect(clientConfirmation(sneaky)).toEqual(clientConfirmation({ programId: 'intro' }));
 	});
 
 	it('is ready to send: no placeholders, no notes, nothing loaded from anywhere', () => {
 		for (const program of programs) {
-			const mail = clientConfirmation({ programId: program.id, name: 'Ada' });
+			const mail = clientConfirmation({ programId: program.id });
 			for (const part of [mail.subject, mail.text, mail.html]) {
 				expect(part).not.toMatch(/TODO|FIXME|TBD|lorem|\[[^\]]*\]|\{\{|\}\}|\$\{|undefined|null|NaN|<name>|XXX/i);
 			}
@@ -213,9 +215,11 @@ describe('clientConfirmation', () => {
 	});
 
 	it('promises nothing about timing and makes no health claims', () => {
-		const mail = clientConfirmation(inquiry);
-		expect(`${mail.subject}\n${mail.text}`).not.toMatch(
-			/within|hours?\b|days?\b|soon|shortly|asap|guarantee|available|availability|cure|treat|heal|diagnos|medical|weight/i
-		);
+		for (const program of programs) {
+			const mail = clientConfirmation({ programId: program.id });
+			expect(`${mail.subject}\n${mail.text}`.replace(program.name, '')).not.toMatch(
+				/within|hours?\b|days?\b|soon|shortly|asap|guarantee|available|availability|cure|treat|heal|diagnos|medical|weight/i
+			);
+		}
 	});
 });

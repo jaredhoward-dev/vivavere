@@ -17,7 +17,11 @@ export const DYNAMO_CLIENT_OPTIONS = {
 	requestHandler: { connectionTimeout: 300, requestTimeout: 600, throwOnRequestTimeout: true }
 } as const;
 
-/** One count may take this long, retries and backoff included, before the limit fails open. */
+/**
+ * One count may take this long, retries and backoff included, before the limit
+ * fails open. Counts that do not depend on each other run at the same time, so
+ * a request waits two of these at most, not four (rateLimit.ts).
+ */
 export const RATE_STORE_DEADLINE_MS = 750;
 
 /** The error's name when a count is stopped at RATE_STORE_DEADLINE_MS. */

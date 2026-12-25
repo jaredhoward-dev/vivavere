@@ -21,7 +21,9 @@ export async function withDeadline<T>(
 	start: (signal: AbortSignal) => Promise<T>
 ): Promise<T> {
 	const abort = new AbortController();
-	const running = start(abort.signal);
+	// Through an async function, so a `start` that throws at once, or hands back
+	// a plain value, is a settled promise like any other.
+	const running = (async () => start(abort.signal))();
 	// The race's loser must not surface later as an unhandled rejection.
 	running.catch(() => undefined);
 	let timer: ReturnType<typeof setTimeout> | undefined;

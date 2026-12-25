@@ -19,10 +19,12 @@ export const SES_CLIENT_OPTIONS = {
 } as const;
 
 /**
- * The hard stop for one send, retries and backoff included. A request makes
- * two counts (0.75 s each at worst, rateStore.dynamo.ts) and two sends:
+ * The hard stop for one send, retries and backoff included. A request's
+ * worst case: its four counts go to the store as two round trips of two
+ * counts each (rateLimit.ts), each round trip stopped at 0.75 s
+ * (rateStore.dynamo.ts), then two sends one after the other:
  * 2 × 0.75 + 2 × 3 = 7.5 s, inside the function's 10 s timeout (infra/) with
- * room for a cold start's first connection.
+ * 2.5 s left for a cold start's first connections.
  */
 export const SES_SEND_DEADLINE_MS = 3_000;
 

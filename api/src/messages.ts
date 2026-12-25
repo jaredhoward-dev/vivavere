@@ -6,8 +6,9 @@
 //
 // The second rule is what keeps the form from being a way to send chosen text
 // to a stranger: anyone can type someone else's address, so that address only
-// ever receives words written here, the program's label from site.ts, and (in
-// the greeting) a name that passes greetingName below.
+// ever receives words written here and the program's name from site.ts. Not
+// even the visitor's name: forty characters of a "name" are room enough for a
+// message of their own.
 
 import { domainToASCII } from 'node:url';
 import { INQUIRY_LIMITS } from '../../src/lib/inquiryContract.ts';
@@ -77,19 +78,11 @@ export function sesAddress(address: string): string | null {
 }
 
 /**
- * The name as the confirmation may greet it, or null for a plain greeting.
- * Only something that reads as a person's name is echoed: letters of any
- * script, spaces, apostrophes, hyphens and periods, 40 characters at most. No
- * digits (no phone number), and a period must end a word (`Dr. Ada`), so
- * nothing shaped like a domain gets through.
+ * Heads the owner's email. Anyone can type anything into the form, a name and
+ * address that are not theirs included, and the owner should read it so.
  */
-export function greetingName(name: string): string | null {
-	const value = name.normalize('NFC');
-	if (value.length === 0 || value.length > 40) return null;
-	if (!/^[\p{L}\p{M}][\p{L}\p{M} '’.-]*$/u.test(value)) return null;
-	if (/\.[^ ]/.test(value)) return null;
-	return value;
-}
+export const UNVERIFIED_NOTICE =
+	'The details below were typed by a visitor to the website and have not been checked.';
 
 /**
  * What the owner receives. Every value comes from the visitor, so the subject
@@ -117,6 +110,7 @@ export function ownerNotification(inquiry: Inquiry, replyable: boolean): Message
 
 	const text = [
 		'A new booking request came in through the website.',
+		UNVERIFIED_NOTICE,
 		'',
 		...rows.map(([key, value]) => `${key}: ${value}`),
 		...(inquiry.goals ? ['', 'Goals:', inquiry.goals] : []),
@@ -131,7 +125,8 @@ export function ownerNotification(inquiry: Inquiry, replyable: boolean): Message
 		'<html lang="en">',
 		'<head><meta charset="utf-8"><title>Booking request</title></head>',
 		'<body style="margin:0;padding:24px;background:#ffffff;color:#1f2933;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5">',
-		'<p style="margin:0 0 16px">A new booking request came in through the website.</p>',
+		'<p style="margin:0 0 4px">A new booking request came in through the website.</p>',
+		`<p style="margin:0 0 16px;color:#52606d">${escapeHtml(UNVERIFIED_NOTICE)}</p>`,
 		'<table style="border-collapse:collapse;margin:0 0 16px">',
 		...rows.map(
 			([key, value]) =>
@@ -155,14 +150,15 @@ export function ownerNotification(inquiry: Inquiry, replyable: boolean): Message
 }
 
 /**
- * What the visitor receives. Written here in full; of the request it uses the
- * program id (to look the label up) and the name (only through greetingName).
- * It promises nothing about timing, availability or results.
+ * What the visitor receives. Written here in full: of the request it uses the
+ * program id alone, to look up the program's name. The name is the plain one,
+ * not the booking label, so the email quotes no price; and it promises
+ * nothing about timing, availability or results.
  */
-export function clientConfirmation(inquiry: Pick<Inquiry, 'programId' | 'name'>): MessageContent {
-	const label = getProgram(inquiry.programId).bookingLabel;
-	const safeName = greetingName(inquiry.name);
-	const greeting = safeName ? `Hi ${safeName},` : 'Hi there,';
+export function clientConfirmation(inquiry: Pick<Inquiry, 'programId'>): MessageContent {
+	const label = getProgram(inquiry.programId).name;
+	// The same for everyone. See the note at the top of this file.
+	const greeting = 'Hello,';
 	const paragraphs = {
 		received: 'Thank you for getting in touch. I received your booking request for:',
 		next: 'I will reply by email to talk through the next step with you. If there is anything you would like to add before then, just reply to this email and it will reach me.',

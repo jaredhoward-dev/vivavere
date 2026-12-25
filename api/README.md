@@ -39,35 +39,63 @@ origin's error responses.
    and nothing else happens.
 5. Clean the fields (trim, one line each except `goals`, control characters
    out) and validate them, or `400 invalid` naming each field.
-6. Count the request: per visitor address, then per day for everyone.
-   `429 rate_limited` with `Retry-After`, or `503 unavailable` at the daily cap.
+6. Count the request against the limits below. `429 rate_limited` with
+   `Retry-After` for a visitor over the hourly or daily limit, or
+   `503 unavailable` at the daily cap for everyone.
 7. Email the owner, with Reply-To set to the visitor. If that fails,
    `502 unavailable` and no confirmation is sent.
-8. Email the visitor a confirmation, with Reply-To set to the owner. If that
-   fails the answer is still `200`, with `"confirmation":"failed"`.
+8. Email the visitor a confirmation, with Reply-To set to the owner, unless
+   that address has already had its confirmations for the day. If it is
+   skipped or fails the answer is still `200`, with `"confirmation":"failed"`:
+   the owner has the request.
 
 ### The confirmation never repeats the visitor
 
 Anyone can type someone else's address into the form. So the confirmation is
-written here in full and carries none of the request's text: only the
-program's label (looked up from its id in `src/lib/site.ts`) and, in the
-greeting, the name, and that only when it reads as a name (letters, spaces,
-apostrophes, hyphens, periods; 40 characters at most). Otherwise the greeting
-is plain. The form cannot be used to send chosen words to a third party.
+written here in full and carries nothing the visitor typed, not even their
+name: the greeting is the same for everyone. The one thing in it that depends
+on the request is the program's plain name (no price), looked up from its id
+in `src/lib/site.ts`. The form cannot be used to send chosen words to a third
+party, and the per-recipient limit below keeps it from sending the fixed ones
+over and over.
+
+The owner's email does carry everything typed, cleaned first: control
+characters and invisible format characters (direction overrides, zero-width
+characters) are removed, and it opens by saying the details came from a
+visitor and have not been checked.
 
 ### Rate limits
 
-Counted in DynamoDB so every instance shares them, as fixed windows:
+Counted in DynamoDB so every instance shares them, as fixed windows. Every
+key holds an HMAC under `RATE_KEY_SALT`, never an address of either kind.
 
-- `ip#<hmac>#<window start>`: one visitor, `RATE_IP_MAX` per
-  `RATE_IP_WINDOW_SECONDS`. The visitor is the `CloudFront-Viewer-Address`
-  header (never `X-Forwarded-For`, which a client can write); an IPv6 address
-  counts as its /64. It is stored as an HMAC under `RATE_KEY_SALT`, never as
-  an address.
-- `global#<UTC date>`: everyone, `RATE_GLOBAL_DAILY_MAX` per day.
+| Order | Key                              | Limit                                              | Over it                         |
+| ----- | -------------------------------- | -------------------------------------------------- | ------------------------------- |
+| 1     | `ip#<hmac>#<window start>`       | one visitor: `RATE_IP_MAX` per `RATE_IP_WINDOW_SECONDS` | `429`, retry when the window ends |
+| 1     | `ipday#<hmac>#<UTC date>`        | one visitor: `RATE_IP_DAILY_MAX` per day           | `429`, retry at UTC midnight    |
+| 2     | `global#<UTC date>`              | everyone: `RATE_GLOBAL_DAILY_MAX` per day          | `503`, retry at UTC midnight    |
+| 2     | `to#<hmac of the email>#<UTC date>` | one recipient: `RATE_EMAIL_DAILY_MAX` confirmations per day | owner emailed, confirmation skipped, `200` with `"confirmation":"failed"` |
 
-If DynamoDB is failing, the limits fail open (the request goes through) and
-`inquiry.rate_store_error` is logged; `src/rateLimit.ts` explains the choice.
+The counters with the same order number are updated together, so a request
+costs two round trips to the table. Step 2 happens only for a request that
+passed step 1: a visitor who is refused does not use up the daily cap, and the
+daily limit per visitor is what stops one address from using the whole cap
+alone. Only requests that passed validation are counted at all.
+
+The visitor is the address in the `True-Client-IP` header, which the site's
+CloudFront distribution sets itself (`src/clientAddress.ts`; never
+`X-Forwarded-For`, which a client can write). An IPv6 address counts as its
+/64. The recipient is the confirmation's address, trimmed and lower-cased.
+
+If that header is missing or unreadable every visitor shares one bucket, and
+the per-visitor limits become limits on the whole site. The function then logs
+`inquiry.no_client_address` and marks its other lines `sharedBucket: true`.
+
+If DynamoDB is failing, the limits fail open: the request goes through and
+`inquiry.rate_store_error` is logged. Each instance of the function then lets
+at most 20 such requests through per rolling hour and answers
+`503 unavailable` beyond that (`fallback: "blocked"` in the log).
+`src/rateLimit.ts` explains both choices.
 
 ## Layout
 
@@ -79,7 +107,7 @@ api/
     config.ts            settings from the environment
     request.ts           body parsing, bot checks, cleaning
     clientAddress.ts     viewer address parsing, /64 bucketing, HMAC
-    rateLimit.ts         the two limits; in-memory store
+    rateLimit.ts         the limits and their order; in-memory store; outage fallback
     rateStore.dynamo.ts  DynamoDB store
     messages.ts          the two emails' text and HTML
     mailer.ts            mailer interface, header checks, console mailer
@@ -111,7 +139,9 @@ Set by Terraform (`infra/`) as the function's environment.
 | `RATE_KEY_SALT`          | Random string, 16 characters or more, keying the address HMAC. | required       |
 | `RATE_IP_MAX`            | Requests per visitor per window.                               | `5`            |
 | `RATE_IP_WINDOW_SECONDS` | Length of that window.                                         | `3600`         |
+| `RATE_IP_DAILY_MAX`      | Requests per visitor per UTC day.                              | `10`           |
 | `RATE_GLOBAL_DAILY_MAX`  | Requests per UTC day, all visitors.                            | `100`          |
+| `RATE_EMAIL_DAILY_MAX`   | Confirmations to one email address per UTC day.                | `2`            |
 | `SITE_ORIGIN`            | The site's origin, e.g. `https://example.com`.                 | required       |
 
 A required variable that is missing or unusable (an address that is not one,
@@ -133,8 +163,9 @@ handler `index.handler`, runtime `nodejs24.x`, `arm64`, a timeout of 10
 seconds. The zip is reproducible (fixed timestamps, stored uncompressed), so
 the same commit gives the same hash; the build prints it.
 
-Time budget inside those 10 seconds: each count stops at 0.75 s and each send
-at 3 s, so the worst case is 2 × 0.75 + 2 × 3 = 7.5 s.
+Time budget inside those 10 seconds: the four counts are two round trips,
+each stopped at 0.75 s, and each of the two sends is stopped at 3 s, so the
+worst case is 2 × 0.75 + 2 × 3 = 7.5 s.
 
 ## Local development
 
@@ -158,7 +189,12 @@ INQUIRY_DEV_MODE=fail pnpm dev
 ```
 
 The dev server allows 30 requests an hour per visitor; `RATE_IP_MAX`,
-`RATE_IP_WINDOW_SECONDS` and `RATE_GLOBAL_DAILY_MAX` override that.
+`RATE_IP_WINDOW_SECONDS` and `RATE_GLOBAL_DAILY_MAX` override that. The two
+daily limits are roomier in dev than in production (200 requests per visitor
+and 50 confirmations per address); `RATE_IP_DAILY_MAX` and
+`RATE_EMAIL_DAILY_MAX` override them, for example `RATE_EMAIL_DAILY_MAX=2` to
+see the form's "no email" state on the third request to one address. The
+counters are in memory, so restarting the dev server clears them.
 
 ## Log events
 
@@ -169,13 +205,18 @@ One JSON object per line. The alarms in `infra/` match these names.
 | `inquiry.accepted`            | The owner's email was sent.                                  | `programId`, `confirmation`, whether `preferred` and `goals` were filled |
 | `inquiry.dropped`             | Taken for a bot; nothing sent.                               | `reason`: `honeypot`, `too_fast` |
 | `inquiry.invalid`             | Refused with a 400.                                          | `reason`: `content_type`, `too_large`, `encoding`, `json`, `not_object`, `origin`, `fields` (then `fields`: `name:required`, …) |
-| `inquiry.rate_limited`        | A visitor is over the limit.                                 | `retryAfter`                |
+| `inquiry.rate_limited`        | A visitor is over the hourly or daily limit.                 | `window`: `hour`, `day`; `retryAfter` |
 | `inquiry.global_cap`          | The daily cap is reached.                                    | `retryAfter`                |
 | `inquiry.owner_send_failed`   | The owner's email could not be sent; the visitor saw an error. | `error`                   |
 | `inquiry.confirmation_failed` | The confirmation could not be sent; the owner has the request. | `error`                   |
-| `inquiry.rate_store_error`    | A count failed; the limit failed open.                       | `stage`: `ip`, `global`; `error` |
+| `inquiry.confirmation_skipped` | The confirmation was not attempted; the owner has the request. | `reason`: `recipient_cap` |
+| `inquiry.no_client_address`   | No usable viewer address: the request was counted in the shared bucket. | nothing            |
+| `inquiry.rate_store_error`    | A count failed and its limit failed open (`stage`, `error`); or the instance's outage allowance is used up and the visitor saw `503` (`fallback`). | `stage`: `ip`, `ip_day`, `global`, `recipient`, with `error`; or `fallback`: `blocked` |
 | `inquiry.misconfigured`       | A setting is missing.                                        | `missing`: variable names   |
 | `inquiry.error`               | Something unexpected threw; the visitor saw `503`.           | `error`                     |
+
+`inquiry.accepted`, `inquiry.rate_limited` and `inquiry.global_cap` also carry
+`sharedBucket: true` when the request had no usable viewer address.
 
 `error` is an error's class name and nothing more. No line ever carries a
 name, an email address, anything the visitor typed, or an IP address.

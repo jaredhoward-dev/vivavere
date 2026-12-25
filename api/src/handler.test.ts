@@ -5,7 +5,7 @@ import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hashBucket } from './clientAddress.ts';
+import { hashBucket, VIEWER_ADDRESS_HEADER } from './clientAddress.ts';
 import { handler } from './handler.ts';
 import { makeEvent, postInquiry, spyOnLogs, testEnv, VISITOR } from './testSupport.ts';
 
@@ -32,6 +32,15 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
+/** DynamoDB answering each counter (by key prefix) with its own count; 1 unless given. */
+function counts(byPrefix: Partial<Record<'ip' | 'ipday' | 'global' | 'to', number>>) {
+	// async, as the real send is: the mock hands back exactly what the fake returns.
+	dynamo.on(UpdateItemCommand).callsFake(async (input: { Key: { pk: { S: string } } }) => {
+		const prefix = input.Key.pk.S.split('#')[0] as keyof typeof byPrefix;
+		return { Attributes: { count: { N: String(byPrefix[prefix] ?? 1) } } };
+	});
+}
+
 const sends = () => ses.commandCalls(SendEmailCommand).map((call) => call.args[0].input);
 const updates = () => dynamo.commandCalls(UpdateItemCommand).map((call) => call.args[0].input);
 
@@ -44,30 +53,31 @@ describe('the deployed handler', () => {
 		expect(dynamo.calls()).toHaveLength(0);
 	});
 
-	it('counts twice, then sends the owner notification and the confirmation through SES', async () => {
+	it('counts four times, then sends the owner notification and the confirmation through SES', async () => {
 		const result = await handler(postInquiry());
 		expect(result.statusCode).toBe(200);
 		expect(JSON.parse(result.body)).toEqual({ ok: true, confirmation: 'sent' });
 
 		const windowStart = Date.UTC(2026, 2, 10, 10) / 1000;
+		const dayExpiry = String(Date.UTC(2026, 2, 12) / 1000);
+		const update = (pk: string, expiresAt: string) => ({
+			TableName: 'inquiry-rate-test',
+			Key: { pk: { S: pk } },
+			UpdateExpression: 'SET #expiresAt = if_not_exists(#expiresAt, :expiresAt) ADD #count :one',
+			ExpressionAttributeNames: { '#count': 'count', '#expiresAt': 'expiresAt' },
+			ExpressionAttributeValues: { ':one': { N: '1' }, ':expiresAt': { N: expiresAt } },
+			ReturnValues: 'UPDATED_NEW'
+		});
+		const address = hashBucket(`v4:${VISITOR.ip}`, testEnv.RATE_KEY_SALT!);
 		expect(updates()).toEqual([
-			{
-				TableName: 'inquiry-rate-test',
-				Key: { pk: { S: `ip#${hashBucket(`v4:${VISITOR.ip}`, testEnv.RATE_KEY_SALT!)}#${windowStart}` } },
-				UpdateExpression: 'SET #expiresAt = if_not_exists(#expiresAt, :expiresAt) ADD #count :one',
-				ExpressionAttributeNames: { '#count': 'count', '#expiresAt': 'expiresAt' },
-				ExpressionAttributeValues: { ':one': { N: '1' }, ':expiresAt': { N: String(windowStart + 3660) } },
-				ReturnValues: 'UPDATED_NEW'
-			},
-			{
-				TableName: 'inquiry-rate-test',
-				Key: { pk: { S: 'global#2026-03-10' } },
-				UpdateExpression: 'SET #expiresAt = if_not_exists(#expiresAt, :expiresAt) ADD #count :one',
-				ExpressionAttributeNames: { '#count': 'count', '#expiresAt': 'expiresAt' },
-				ExpressionAttributeValues: { ':one': { N: '1' }, ':expiresAt': { N: String(Date.UTC(2026, 2, 12) / 1000) } },
-				ReturnValues: 'UPDATED_NEW'
-			}
+			update(`ip#${address}#${windowStart}`, String(windowStart + 3660)),
+			update(`ipday#${address}#2026-03-10`, dayExpiry),
+			update('global#2026-03-10', dayExpiry),
+			update(`to#${hashBucket(VISITOR.email, testEnv.RATE_KEY_SALT!)}#2026-03-10`, dayExpiry)
 		]);
+		// The table is given neither the visitor's address nor the email address.
+		expect(JSON.stringify(updates())).not.toContain(VISITOR.email);
+		expect(JSON.stringify(updates())).not.toContain('example.org');
 		expect(JSON.stringify(updates())).not.toContain(VISITOR.ip);
 
 		const [owner, confirmation] = sends();
@@ -92,7 +102,10 @@ describe('the deployed handler', () => {
 		});
 		expect(confirmation.Content?.Simple?.Subject).toEqual({ Data: 'Your booking request to Viva Vere', Charset: 'UTF-8' });
 		const text = confirmation.Content?.Simple?.Body?.Text?.Data ?? '';
-		expect(text).toContain('Hi Ada Example,');
+		expect(text.startsWith('Hello,\n')).toBe(true);
+		expect(text).toContain('\nIntroductory Consult\n');
+		expect(text).not.toMatch(/Ada|Free/);
+		expect(confirmation.Content?.Simple?.Body?.Html?.Data).not.toMatch(/Ada|Free/);
 		expect(text).not.toContain('zq-');
 		expect(confirmation.Content?.Simple?.Body?.Html?.Data).not.toContain('zq-');
 		// Only one recipient each, and never a Cc or Bcc.
@@ -111,19 +124,63 @@ describe('the deployed handler', () => {
 	});
 
 	it('answers 429 from DynamoDB’s count and sends nothing', async () => {
-		dynamo.on(UpdateItemCommand).resolves({ Attributes: { count: { N: '6' } } });
+		counts({ ip: 6 });
 		const result = await handler(postInquiry());
 		expect(result.statusCode).toBe(429);
 		expect(result.headers['retry-after']).toBe('2400');
-		expect(updates()).toHaveLength(1);
+		// The address's two counts, and nothing after them.
+		expect(updates().map((input) => input.Key?.pk?.S?.split('#')[0])).toEqual(['ip', 'ipday']);
 		expect(ses.calls()).toHaveLength(0);
+		expect(logs.entries()).toEqual([{ event: 'inquiry.rate_limited', window: 'hour', retryAfter: 2400 }]);
+	});
+
+	it('answers 429 until midnight from the address’s daily count', async () => {
+		counts({ ipday: 11 });
+		const result = await handler(postInquiry());
+		expect(result.statusCode).toBe(429);
+		expect(JSON.parse(result.body)).toEqual({ ok: false, error: 'rate_limited' });
+		expect(result.headers['retry-after']).toBe(String(13 * 3600 + 40 * 60));
+		expect(updates()).toHaveLength(2);
+		expect(ses.calls()).toHaveLength(0);
+		expect(logs.entries()).toEqual([{ event: 'inquiry.rate_limited', window: 'day', retryAfter: 49200 }]);
+	});
+
+	it('sends the owner’s email but no confirmation once the recipient has had two today', async () => {
+		counts({ to: 3 });
+		const result = await handler(postInquiry());
+		expect(result.statusCode).toBe(200);
+		expect(JSON.parse(result.body)).toEqual({ ok: true, confirmation: 'failed' });
+		expect(sends()).toHaveLength(1);
+		expect(sends()[0].Destination?.ToAddresses).toEqual(['owner@example.com']);
+		expect(sends()[0].ReplyToAddresses).toEqual([VISITOR.email]);
+		expect(logs.entries()).toEqual([
+			{ event: 'inquiry.confirmation_skipped', reason: 'recipient_cap' },
+			{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'failed', preferred: true, goals: true }
+		]);
+	});
+
+	it('uses the code’s defaults when Terraform has not set the two new limits', async () => {
+		vi.stubEnv('RATE_IP_DAILY_MAX', '');
+		vi.stubEnv('RATE_EMAIL_DAILY_MAX', '');
+		counts({ ipday: 10, to: 2 });
+		expect(JSON.parse((await handler(postInquiry())).body)).toEqual({ ok: true, confirmation: 'sent' });
+		counts({ ipday: 10, to: 3 });
+		expect(JSON.parse((await handler(postInquiry())).body)).toEqual({ ok: true, confirmation: 'failed' });
+		counts({ ipday: 11 });
+		expect((await handler(postInquiry())).statusCode).toBe(429);
+	});
+
+	it('logs that there is no client address when the header is missing', async () => {
+		const result = await handler(postInquiry({}, { headers: { [VIEWER_ADDRESS_HEADER]: undefined } }));
+		expect(result.statusCode).toBe(200);
+		expect(logs.entries()).toEqual([
+			{ event: 'inquiry.no_client_address' },
+			{ event: 'inquiry.accepted', programId: 'intro', confirmation: 'sent', preferred: true, goals: true, sharedBucket: true }
+		]);
 	});
 
 	it('answers 503 at the daily cap and sends nothing', async () => {
-		dynamo
-			.on(UpdateItemCommand)
-			.resolvesOnce({ Attributes: { count: { N: '1' } } })
-			.resolvesOnce({ Attributes: { count: { N: '101' } } });
+		counts({ global: 101 });
 		const result = await handler(postInquiry());
 		expect(result.statusCode).toBe(503);
 		expect(ses.calls()).toHaveLength(0);
@@ -135,7 +192,7 @@ describe('the deployed handler', () => {
 		const result = await handler(postInquiry());
 		expect(result.statusCode).toBe(200);
 		expect(sends()).toHaveLength(2);
-		expect(logs.events()).toEqual(['inquiry.rate_store_error', 'inquiry.rate_store_error', 'inquiry.accepted']);
+		expect(logs.entries().map((entry) => entry.stage ?? entry.event)).toEqual(['ip', 'ip_day', 'global', 'recipient', 'inquiry.accepted']);
 	});
 
 	it('answers 502 and does not try the confirmation when the owner send fails', async () => {

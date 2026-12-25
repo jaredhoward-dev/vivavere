@@ -35,7 +35,9 @@ export const testEnv: Env = {
 	RATE_KEY_SALT: 'test-salt-0123456789abcdef',
 	RATE_IP_MAX: '5',
 	RATE_IP_WINDOW_SECONDS: '3600',
+	RATE_IP_DAILY_MAX: '10',
 	RATE_GLOBAL_DAILY_MAX: '100',
+	RATE_EMAIL_DAILY_MAX: '2',
 	SITE_ORIGIN: 'https://example.com'
 };
 
@@ -56,7 +58,7 @@ export function makeEvent(options: EventOptions = {}): LambdaFunctionURLEvent {
 	const given: Record<string, string | undefined> = {
 		'content-type': 'application/json',
 		origin: 'https://example.com',
-		'cloudfront-viewer-address': `${VISITOR.ip}:46532`,
+		'true-client-ip': VISITOR.ip,
 		...options.headers
 	};
 	for (const [name, value] of Object.entries(given)) if (value !== undefined) headers[name] = value;
@@ -102,6 +104,8 @@ const EVENTS = new Set([
 	'inquiry.global_cap',
 	'inquiry.owner_send_failed',
 	'inquiry.confirmation_failed',
+	'inquiry.confirmation_skipped',
+	'inquiry.no_client_address',
 	'inquiry.rate_store_error',
 	'inquiry.misconfigured',
 	'inquiry.error'

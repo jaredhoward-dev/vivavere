@@ -1,36 +1,33 @@
 // Who is asking, for the per-address rate limit.
 //
-// The only source is `CloudFront-Viewer-Address`, which CloudFront sets from
-// the connection itself and overwrites if a viewer sends its own. It is never
-// `X-Forwarded-For`: a viewer writes the left of that header and so could
-// pick a fresh key for every request.
+// The only source is `True-Client-IP`, which a CloudFront Function on the
+// /api/* behavior sets from the connection itself, replacing anything a
+// viewer sent under that name (infra/functions/api-viewer-request.js). It is
+// never `X-Forwarded-For`: a viewer writes the left of that header and so
+// could pick a fresh key for every request.
 
 import { createHmac } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
+
+/** The request header that carries the viewer's address, lower-case as a function URL delivers it. */
+export const VIEWER_ADDRESS_HEADER = 'true-client-ip';
 
 /** The key every request shares when there is no usable viewer address (a direct invoke). */
 export const SHARED_BUCKET = 'shared';
 
 /**
- * The address in a `CloudFront-Viewer-Address` value, without its port, or
- * null when the value is not one. CloudFront writes `198.51.100.7:46532` for
- * IPv4 and, for IPv6, the bare `2001:db8::1:46532`; the bracketed
- * `[2001:db8::1]:46532` is accepted too. The port is always present, so the
- * text after the last colon is the port and never part of the address.
+ * The address in a `True-Client-IP` value, or null when the value is not
+ * one. The CloudFront Function writes the bare address, `198.51.100.7` or
+ * `2001:db8::1`: no port and no brackets. Nothing else is accepted. A
+ * trailing `:46532` in particular is not read as a port, because on an IPv6
+ * address it cannot be told from a last group.
  */
 export function parseViewerAddress(header: string | undefined): string | null {
 	const value = (header ?? '').trim();
-	if (!value || value.length > 100) return null;
-
-	const bracketed = /^\[([^\]]+)\](?::\d{1,5})?$/.exec(value);
-	if (bracketed) return isIPv6(bracketed[1]) ? bracketed[1].toLowerCase() : null;
-
-	const colon = value.lastIndexOf(':');
-	if (colon <= 0 || !/^\d{1,5}$/.test(value.slice(colon + 1))) return null;
-	const address = value.slice(0, colon);
-	if (isIPv4(address)) return address;
+	if (!value || value.length > 45) return null;
+	if (isIPv4(value)) return value;
 	// `%` would start a zone id, which only means something on the host itself.
-	if (isIPv6(address) && !address.includes('%')) return address.toLowerCase();
+	if (isIPv6(value) && !value.includes('%')) return value.toLowerCase();
 	return null;
 }
 

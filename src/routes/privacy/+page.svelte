@@ -53,7 +53,7 @@
 		The form goes to a small program that I run on Amazon Web Services in the United States. It
 		checks the request and then sends two emails. One brings your request to me. The other is a
 		confirmation to the email address you gave, so you know your request arrived. The confirmation
-		does not repeat what you wrote, beyond at most your first name and the program you chose.
+		does not repeat what you wrote; it names only the program you chose.
 	</p>
 	<p>
 		This website keeps no database of booking requests. Once those emails are sent, your request
@@ -71,10 +71,12 @@
 		sent to me.
 	</p>
 	<p>
-		The site also limits how many requests can arrive from one internet connection in a short
-		time. To count them, it keeps a short-lived counter labelled with a scrambled, one-way code
-		made from your IP address. The form does not save the IP address itself. Each counter expires
-		after about a day and is then deleted automatically.
+		The site also limits how many requests can arrive from one internet connection, and how many
+		confirmations can go to one email address, in a short time. To count them, it keeps
+		short-lived counters, each labelled with a scrambled, one-way code made from your IP address
+		or from the email address you gave. The form does not save the IP address itself. Each
+		counter is set to expire after about a day, and the system removes expired counters
+		automatically, usually within a few days after that.
 	</p>
 	<p>The form uses no CAPTCHA and no outside anti-spam service.</p>
 
@@ -105,8 +107,9 @@
 	<p>
 		If an email from this site to your address bounces because the address does not accept mail,
 		or the sending service is told the email was marked as spam, it keeps that address on a
-		do-not-send list for my account so that the site does not email it again. If your address is
-		on that list and you would like it taken off, write to me.
+		do-not-send list for my account so that the site does not email it again. The address stays
+		on that list, which Amazon Web Services keeps for my account, until it is taken off. If your
+		address is on that list and you would like it removed, write to me.
 	</p>
 
 	<h2>Who handles your information</h2>
@@ -119,7 +122,10 @@
 		</li>
 		<li>My email hosting provider stores the messages in my mailbox.</li>
 	</ul>
-	<p>I do not pass your booking request to anyone else.</p>
+	<p>
+		I do not give your booking request to anyone else, except the two companies above that
+		handle it for me, or if the law requires me to.
+	</p>
 
 	<h2>Booking links</h2>
 	<p>

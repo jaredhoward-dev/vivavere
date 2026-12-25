@@ -18,8 +18,12 @@ export interface InquiryConfig {
 	/** Requests one address may make per window. */
 	rateIpMax: number;
 	rateIpWindowSeconds: number;
+	/** Requests one address may make per UTC day. */
+	rateIpDailyMax: number;
 	/** Requests accepted per UTC day, from everyone together. */
 	rateGlobalDailyMax: number;
+	/** Confirmations one email address may be sent per UTC day. */
+	rateEmailDailyMax: number;
 	/** The site's origin, lower case, no trailing slash. */
 	siteOrigin: string;
 }
@@ -75,7 +79,11 @@ export function readConfig(env: Env): ConfigResult {
 		rateKeySalt,
 		rateIpMax: count('RATE_IP_MAX', 5),
 		rateIpWindowSeconds: count('RATE_IP_WINDOW_SECONDS', 3600),
+		// The two below have their defaults here, in code, so a function deployed
+		// before Terraform sets them is already limited.
+		rateIpDailyMax: count('RATE_IP_DAILY_MAX', 10),
 		rateGlobalDailyMax: count('RATE_GLOBAL_DAILY_MAX', 100),
+		rateEmailDailyMax: count('RATE_EMAIL_DAILY_MAX', 2),
 		siteOrigin
 	};
 	return missing.length ? { ok: false, missing } : { ok: true, config };

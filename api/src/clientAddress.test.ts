@@ -1,38 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { hashBucket, parseViewerAddress, rateBucket, SHARED_BUCKET } from './clientAddress.ts';
+import { hashBucket, parseViewerAddress, rateBucket, SHARED_BUCKET, VIEWER_ADDRESS_HEADER } from './clientAddress.ts';
 
 describe('parseViewerAddress', () => {
-	it('reads an IPv4 address and drops the port', () => {
-		expect(parseViewerAddress('198.51.100.7:46532')).toBe('198.51.100.7');
-		expect(parseViewerAddress('  198.51.100.7:1 ')).toBe('198.51.100.7');
+	it('names the header the CloudFront Function writes', () => {
+		expect(VIEWER_ADDRESS_HEADER).toBe('true-client-ip');
 	});
 
-	it('reads a bare IPv6 address: the text after the last colon is the port', () => {
-		expect(parseViewerAddress('2001:db8:85a3::8a2e:370:7334:46532')).toBe('2001:db8:85a3::8a2e:370:7334');
-		expect(parseViewerAddress('2001:DB8::1:443')).toBe('2001:db8::1');
-		expect(parseViewerAddress('::1:52044')).toBe('::1');
-		expect(parseViewerAddress('2001:db8:0:0:0:0:0:1:8080')).toBe('2001:db8:0:0:0:0:0:1');
+	it('reads a bare IPv4 address', () => {
+		expect(parseViewerAddress('198.51.100.7')).toBe('198.51.100.7');
+		expect(parseViewerAddress('  198.51.100.7 ')).toBe('198.51.100.7');
 	});
 
-	it('reads a bracketed IPv6 address, with or without a port', () => {
-		expect(parseViewerAddress('[2001:db8::1]:46532')).toBe('2001:db8::1');
-		expect(parseViewerAddress('[2001:db8::1]')).toBe('2001:db8::1');
+	it('reads a bare IPv6 address, in any spelling, lower-cased', () => {
+		expect(parseViewerAddress('2001:db8:85a3::8a2e:370:7334')).toBe('2001:db8:85a3::8a2e:370:7334');
+		expect(parseViewerAddress('2001:DB8::1')).toBe('2001:db8::1');
+		expect(parseViewerAddress('::1')).toBe('::1');
+		expect(parseViewerAddress('2001:db8:0:0:0:0:0:1')).toBe('2001:db8:0:0:0:0:0:1');
+		expect(parseViewerAddress('::ffff:198.51.100.7')).toBe('::ffff:198.51.100.7');
 	});
 
-	it('returns null for anything that is not an address and a port', () => {
+	it('reads the longest address there is', () => {
+		expect(parseViewerAddress('2001:0db8:85a3:0000:0000:8a2e:0370:7334')).toBe('2001:0db8:85a3:0000:0000:8a2e:0370:7334');
+		expect(parseViewerAddress('0000:0000:0000:0000:0000:ffff:198.51.100.107')).toBe('0000:0000:0000:0000:0000:ffff:198.51.100.107');
+	});
+
+	it('takes an IPv6 address whole: a last group is never read as a port', () => {
+		// As an address and a port this would be 2001:db8::1, a different /64 tail.
+		expect(parseViewerAddress('2001:db8::1:443')).toBe('2001:db8::1:443');
+	});
+
+	it('returns null for anything that is not one bare address', () => {
 		for (const value of [
 			undefined,
 			'',
 			'   ',
-			'198.51.100.7',
+			'198.51.100.7:46532',
 			'198.51.100.7:',
-			'198.51.100.7:port',
-			'999.1.1.1:80',
-			'example.com:443',
-			'[198.51.100.7]:80',
-			'[2001:db8::1',
-			'fe80::1%eth0:80',
-			'198.51.100.7:80, 203.0.113.1:80',
+			'999.1.1.1',
+			'198.51.100',
+			'example.com',
+			'[2001:db8::1]',
+			'[2001:db8::1]:46532',
+			'2001:db8:0:0:0:0:0:1:8080',
+			'fe80::1%eth0',
+			'198.51.100.7, 203.0.113.1',
+			'198.51.100.7,203.0.113.1',
 			'x'.repeat(200)
 		]) {
 			expect(parseViewerAddress(value), String(value)).toBeNull();

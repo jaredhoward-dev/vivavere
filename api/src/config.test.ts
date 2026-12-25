@@ -15,7 +15,9 @@ describe('readConfig', () => {
 				rateKeySalt: 'test-salt-0123456789abcdef',
 				rateIpMax: 5,
 				rateIpWindowSeconds: 3600,
+				rateIpDailyMax: 10,
 				rateGlobalDailyMax: 100,
+				rateEmailDailyMax: 2,
 				siteOrigin: 'https://example.com'
 			}
 		});
@@ -27,14 +29,23 @@ describe('readConfig', () => {
 			INQUIRY_FROM_NAME: undefined,
 			RATE_IP_MAX: undefined,
 			RATE_IP_WINDOW_SECONDS: '',
-			RATE_GLOBAL_DAILY_MAX: undefined
+			RATE_IP_DAILY_MAX: undefined,
+			RATE_GLOBAL_DAILY_MAX: undefined,
+			RATE_EMAIL_DAILY_MAX: ''
 		});
 		expect(result.ok && result.config).toMatchObject({
 			fromName: 'Viva Vere',
 			rateIpMax: 5,
 			rateIpWindowSeconds: 3600,
-			rateGlobalDailyMax: 100
+			rateIpDailyMax: 10,
+			rateGlobalDailyMax: 100,
+			rateEmailDailyMax: 2
 		});
+	});
+
+	it('reads the two daily limits when they are set', () => {
+		const result = readConfig({ ...testEnv, RATE_IP_DAILY_MAX: '25', RATE_EMAIL_DAILY_MAX: '4' });
+		expect(result.ok && result.config).toMatchObject({ rateIpDailyMax: 25, rateEmailDailyMax: 4 });
 	});
 
 	it('names every missing variable, and only names', () => {
@@ -58,6 +69,9 @@ describe('readConfig', () => {
 		expect(bad({ RATE_IP_MAX: '0' })).toEqual(['RATE_IP_MAX']);
 		expect(bad({ RATE_IP_WINDOW_SECONDS: '1.5' })).toEqual(['RATE_IP_WINDOW_SECONDS']);
 		expect(bad({ RATE_GLOBAL_DAILY_MAX: 'many' })).toEqual(['RATE_GLOBAL_DAILY_MAX']);
+		expect(bad({ RATE_IP_DAILY_MAX: '-1' })).toEqual(['RATE_IP_DAILY_MAX']);
+		expect(bad({ RATE_EMAIL_DAILY_MAX: '0' })).toEqual(['RATE_EMAIL_DAILY_MAX']);
+		expect(bad({ RATE_EMAIL_DAILY_MAX: '2.5' })).toEqual(['RATE_EMAIL_DAILY_MAX']);
 	});
 
 	it('normalises the origin', () => {
