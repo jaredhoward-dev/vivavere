@@ -52,6 +52,9 @@
 				/>
 			</svg>
 		{/if}
+		{#if 'suffix' in item && item.suffix}
+			<span>{item.suffix}</span>
+		{/if}
 	{/snippet}
 	{#if 'href' in item}
 		<a href={item.href} class={[className, focusRing]}>{@render content()}</a>

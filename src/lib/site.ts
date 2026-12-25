@@ -262,7 +262,7 @@ export const announcement = {
 /** A hero action either jumps to a section or opens the inquiry form. */
 export type HeroAction =
 	| { label: string; href: `#${SectionId}` }
-	| { label: string; programId: ProgramId };
+	| { label: string; programId: ProgramId; /** Shown after the arrow icon, e.g. a price. */ suffix?: string };
 
 export interface QuickGlanceRow {
 	number: string;
@@ -282,7 +282,7 @@ export const hero = {
 	},
 	body: 'Move beyond restrictive diets. Whether you are taking your first step with a single consultation, building daily structure through 3-month coaching, or immersing yourself in my full-day wellness retreat, I meet you right where you are.',
 	primaryCta: { label: 'Explore All Programs', href: '#services' } as HeroAction,
-	secondaryCta: { label: 'Book Free Intro Consult', programId: 'intro' } as HeroAction,
+	secondaryCta: { label: 'Book Intro Consult', suffix: '$0', programId: 'intro' } as HeroAction,
 	trustPillars: [
 		{ value: 'Personal', label: 'Built Around Your Routine', tone: 'sage' },
 		{ value: '5 Pathways', label: 'From $39/mo to Retreats', tone: 'tide' },
