@@ -20,6 +20,14 @@
 //      URL in CSS, and no unexplained absolute URL in JS.
 //   7. Every icon, manifest and social image named in <head> exists, and so
 //      does every icon the web manifest lists.
+//   8. The API prefix (/api/, which CloudFront routes to the booking form's
+//      function, never to the bucket) is kept apart from the pages: a form
+//      may post to it (action, formaction), nothing else in HTML may point
+//      at it, and the build holds no file under api/ (it would be uploaded
+//      and never served). A same-origin `fetch('/api/…')` in a bundle is a
+//      relative path, so rule 6 has nothing to say about it.
+//   9. Nothing of the dev-only API stand-in is in the build: no file
+//      contains a DEV_ONLY_MARKERS string.
 //
 // The HTML is read with a small tokenizer, not a real parser. That is enough
 // for SvelteKit's prerendered output; what it cannot see:
@@ -213,6 +221,20 @@ function srcsetUrls(value) {
 		.map((candidate) => candidate.trim().split(/\s+/)[0])
 		.filter(Boolean);
 }
+
+/* ---------- The API prefix and dev-only code ---------- */
+
+/** Paths under this prefix are answered by the function, not by a file in the build. */
+export const API_PREFIX = '/api/';
+
+export function isApiPath(pathname) {
+	return pathname === API_PREFIX.slice(0, -1) || pathname.startsWith(API_PREFIX);
+}
+
+// Strings that only the local stand-in for the function uses (the dev server
+// answers /api/* itself when this variable is set). One in a built file means
+// dev-only code was bundled into the site.
+export const DEV_ONLY_MARKERS = ['INQUIRY_DEV_MODE'];
 
 /* ---------- Third-party rules ---------- */
 
@@ -490,7 +512,14 @@ export function checkBuild(buildDirArg, siteSourcePath = path.join(rootDir, 'src
 					const plainLink = name === 'href' && (isAnchor || isPointerLink);
 					if (!plainLink) fail(rel, `${what} ${name} loads from a third-party origin: ${ref}`);
 				} else if (target.kind === 'internal') {
-					checkInternal(rel, `${what} ${name}`, ref, target);
+					if (isApiPath(target.pathname)) {
+						// 8. Not a file: only a form's target may name the API.
+						if (name !== 'action' && name !== 'formaction') {
+							fail(rel, `${what} ${name} "${ref}" points at the API (${API_PREFIX}), which is not a page or a file`);
+						}
+					} else {
+						checkInternal(rel, `${what} ${name}`, ref, target);
+					}
 				}
 			}
 
@@ -521,6 +550,20 @@ export function checkBuild(buildDirArg, siteSourcePath = path.join(rootDir, 'src
 			}
 			if (tag.name === 'style') checkCss(rel, at, tag.text ?? '', 'inline <style>: ');
 			if (tag.attrs.has('style')) checkCss(rel, at, tag.attrs.get('style'), 'style attribute: ');
+		}
+	}
+
+	// 8. No file where the API is routed.
+	for (const file of files) {
+		const rel = relOf(file);
+		if (isApiPath(`/${rel}`)) fail(rel, `is under ${API_PREFIX}, which CloudFront routes to the function: this file would never be served`);
+	}
+
+	// 9. No dev-only code. Every file is read as bytes, so images are covered too.
+	for (const file of files) {
+		const content = fs.readFileSync(file);
+		for (const marker of DEV_ONLY_MARKERS) {
+			if (content.includes(marker)) fail(relOf(file), `contains "${marker}": dev-only code is in the build`);
 		}
 	}
 
