@@ -40,7 +40,7 @@ describe('programs', () => {
 	it('gives every program the fields a card and the inquiry form need', () => {
 		for (const p of programs) {
 			expect(p.name, p.id).not.toBe('');
-			expect(p.price, p.id).toMatch(/^\$\d+$/);
+			expect(p.price, p.id).toMatch(/^(\$\d+|Free)$/);
 			expect(p.features.length, p.id).toBeGreaterThan(0);
 			expect(p.cta, p.id).not.toBe('');
 			expect(p.bookingLabel, p.id).toContain(p.price);
@@ -50,7 +50,7 @@ describe('programs', () => {
 
 	it('keeps the prices the owner set', () => {
 		expect(Object.fromEntries(programs.map((p) => [p.id, p.price]))).toEqual({
-			intro: '$80',
+			intro: 'Free',
 			club: '$39',
 			foundations: '$150',
 			alignment: '$225',

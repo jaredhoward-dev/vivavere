@@ -71,8 +71,8 @@ export const nav: readonly NavLink[] = [
 /** The header's call to action; opens the inquiry form on the intro consult. */
 export const headerCta = {
 	programId: 'intro',
-	label: 'Book Intro Consult',
-	mobileLabel: 'Book Intro Consult ($80)',
+	label: 'Book Free Intro Consult',
+	mobileLabel: 'Book Free Intro Consult',
 	menuLabel: 'Toggle Menu'
 } as const satisfies { programId: ProgramId; [key: string]: string };
 
@@ -114,7 +114,7 @@ export const programs: readonly Program[] = [
 		category: 'coaching',
 		badge: 'Single Session',
 		meta: '60 Mins',
-		price: '$80',
+		price: 'Free',
 		priceNote: '/ one-time session',
 		summary:
 			'A focused, personalized 1-on-1 deep dive into your current habits and goals, and your immediate wellness priorities.',
@@ -127,8 +127,8 @@ export const programs: readonly Program[] = [
 		cta: 'Book Intro Consult',
 		featured: false,
 		tone: 'tide',
-		bookingLabel: 'Introductory Consult — $80',
-		footerLabel: 'Introductory Consult — $80'
+		bookingLabel: 'Introductory Consult — Free',
+		footerLabel: 'Introductory Consult — Free'
 	},
 	{
 		id: 'club',
@@ -282,7 +282,7 @@ export const hero = {
 	},
 	body: 'Move beyond restrictive diets. Whether you are taking your first step with a single consultation, building daily structure through 3-month coaching, or immersing yourself in my full-day wellness retreat, I meet you right where you are.',
 	primaryCta: { label: 'Explore All Programs', href: '#services' } as HeroAction,
-	secondaryCta: { label: 'Book Intro Consult — $80', programId: 'intro' } as HeroAction,
+	secondaryCta: { label: 'Book Free Intro Consult', programId: 'intro' } as HeroAction,
 	trustPillars: [
 		{ value: 'Personal', label: 'Built Around Your Routine', tone: 'sage' },
 		{ value: '5 Pathways', label: 'From $39/mo to Retreats', tone: 'tide' },
@@ -294,7 +294,7 @@ export const hero = {
 		{
 			number: '01',
 			title: 'Start with Clarity',
-			detail: 'Introductory Consult • $80',
+			detail: 'Introductory Consult • Free',
 			tone: 'sage',
 			action: { label: 'Book →', programId: 'intro' }
 		},
@@ -432,9 +432,9 @@ export const faqs: readonly Faq[] = [
 	},
 	{
 		question:
-			'Can I start with the $80 Introductory Consult and apply it toward a 3-month program?',
+			'Can I start with the free Introductory Consult before choosing a 3-month program?',
 		answer: [
-			'Yes. You can start with the $80 Introductory Consult to experience my approach and map out your goals. If you decide to enroll in either Foundations or Alignment within 14 days of your consult, I happily credit your $80 toward your first month.'
+			'Yes. The Introductory Consult is free. It is a chance to experience my approach and map out your goals before you decide whether Foundations or Alignment is right for you.'
 		]
 	},
 	{
