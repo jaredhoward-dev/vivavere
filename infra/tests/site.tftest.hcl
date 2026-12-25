@@ -296,10 +296,10 @@ run "security_headers" {
   }
 
   # First-party only: the policy may not name any host, scheme-wide source
-  # (other than data: for images) or eval.
+  # (data: included) or eval.
   assert {
-    condition     = !can(regex("https?:|\\*|unsafe-eval|[a-z0-9-]+\\.[a-z]{2,}", aws_cloudfront_response_headers_policy.site.security_headers_config[0].content_security_policy[0].content_security_policy))
-    error_message = "The CSP must not allow any third-party host, wildcard or eval."
+    condition     = !can(regex("https?:|data:|\\*|unsafe-eval|[a-z0-9-]+\\.[a-z]{2,}", aws_cloudfront_response_headers_policy.site.security_headers_config[0].content_security_policy[0].content_security_policy))
+    error_message = "The CSP must not allow any third-party host, scheme-wide source, wildcard or eval."
   }
 
   assert {

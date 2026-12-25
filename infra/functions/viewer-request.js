@@ -14,6 +14,10 @@
 //        /about/  -> rewritten to /about/index.html (no redirect, same URL)
 //        /about   -> 301 to /about/ (the canonical form the site links to)
 //        /app.css -> untouched (the last segment has a file extension)
+//        /.well-known/<anything> -> untouched. Files there are fetched by
+//          machines at exact, often extensionless, names (RFC 8615), so a
+//          redirect to a trailing slash would turn a real file into a 404.
+//          On www. the host is still fixed, with the path kept as it came.
 //
 // The redirect target is always absolute and built on the Host header.
 // A relative Location would turn a request for `//example.org` into a
@@ -51,6 +55,12 @@ function handler(event) {
     var lastSegment = uri.slice(uri.lastIndexOf('/') + 1);
     var canonicalUri = lastSegment !== '' && lastSegment.indexOf('.') === -1 ? uri + '/' : uri;
 
+    // Nothing under /.well-known/ is a page: the path is the exact object key.
+    var isWellKnown = uri.indexOf('/.well-known/') === 0;
+    if (isWellKnown) {
+        canonicalUri = uri;
+    }
+
     if (canonicalHost !== '' && (isWww || canonicalUri !== uri)) {
         return {
             statusCode: 301,
@@ -66,7 +76,7 @@ function handler(event) {
         };
     }
 
-    if (uri.endsWith('/')) {
+    if (!isWellKnown && uri.endsWith('/')) {
         request.uri = uri + 'index.html';
     }
 

@@ -67,6 +67,33 @@ test('files pass through untouched', () => {
 	}
 });
 
+test('everything under /.well-known/ passes through untouched, extension or not', () => {
+	for (const uri of [
+		'/.well-known/security.txt',
+		'/.well-known/x',
+		'/.well-known/apple-app-site-association',
+		'/.well-known/acme-challenge/token',
+		'/.well-known/'
+	]) {
+		const result = handler(event('vivavere.com', uri));
+		assert.equal(result.statusCode, undefined, uri);
+		assert.equal(result.uri, uri);
+	}
+});
+
+test('www under /.well-known/ still redirects to the apex, with the path unchanged', () => {
+	assert.equal(location(handler(event('www.vivavere.com', '/.well-known/x'))), 'https://vivavere.com/.well-known/x');
+	assert.equal(
+		location(handler(event('www.vivavere.com', '/.well-known/security.txt'))),
+		'https://vivavere.com/.well-known/security.txt'
+	);
+});
+
+test('only a leading /.well-known/ segment is exempt', () => {
+	assert.equal(location(handler(event('vivavere.com', '/a/.well-known/x'))), 'https://vivavere.com/a/.well-known/x/');
+	assert.equal(location(handler(event('vivavere.com', '/.well-knownx/y'))), 'https://vivavere.com/.well-knownx/y/');
+});
+
 test('an extensionless path redirects to the trailing-slash form', () => {
 	assert.equal(location(handler(event('vivavere.com', '/about'))), 'https://vivavere.com/about/');
 	assert.equal(location(handler(event('vivavere.com', '/a/b'))), 'https://vivavere.com/a/b/');

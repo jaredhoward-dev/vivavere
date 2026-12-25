@@ -98,6 +98,15 @@ What gets created:
   write to the site bucket and invalidate this distribution. No access key
   exists anywhere.
 
+The steps on the GitHub side (the `release` environment, the tag ruleset, the
+environment's secrets and variable) and the order of everything are in
+[`docs/deploy.md` § One-time setup](../docs/deploy.md#one-time-setup-owner).
+Follow that; it sends you here for the two Terraform steps below.
+
+**Do not apply before the `release` environment exists with its branch and tag
+rule** (`docs/deploy.md` steps 1 and 2). The role this creates trusts any job
+in that environment, so the environment's rule has to be there first.
+
 ### 1. Check for a GitHub OIDC provider (once)
 
 An account holds one provider per issuer. See whether this one already does:
@@ -118,52 +127,39 @@ needs to change: every new variable has a working default.
 
 The apply waits twice: a few minutes for ACM to see its validation records and
 issue the certificate, then 5 to 15 minutes for CloudFront to roll the
-distribution out. Until the first deploy the site answers with a bare 404,
-because the bucket is empty.
+distribution out. Until the first deploy the bucket is empty, so every URL
+answers with S3's own `403` error page (a short XML `AccessDenied` document):
+the site's `404.html`, which CloudFront would otherwise show, is not there yet
+either.
 
-### 3. GitHub: environment and variables
+### 3. Outputs the deploy workflow needs
 
-In the repository: Settings → Environments → New environment, named `release`
-(the name is `var.github_deploy_environment`; the role trusts exactly it). Under
-"Deployment branches and tags" choose "Selected branches and tags" and allow the
-branch `main` and the tag pattern `v*`, so only those refs can deploy.
+The workflow reads three values from the `release` environment. They come from
+these outputs, run from `infra/`:
 
-Then set the environment's variables from the outputs, from `infra/`:
+| Output | Goes into | Command |
+|---|---|---|
+| `site_deploy_role_arn` | secret `AWS_DEPLOY_ROLE_ARN` | `AWS_PROFILE=vivavere terraform output -raw site_deploy_role_arn` |
+| `site_bucket_name` | secret `SITE_BUCKET` | `AWS_PROFILE=vivavere terraform output -raw site_bucket_name` |
+| `site_distribution_id` | variable `CLOUDFRONT_DISTRIBUTION_ID` | `AWS_PROFILE=vivavere terraform output -raw site_distribution_id` |
 
-```
-gh variable set AWS_DEPLOY_ROLE_ARN --env release --repo jaredhoward-dev/vivavere --body "$(AWS_PROFILE=vivavere terraform output -raw site_deploy_role_arn)"
-```
-
-```
-gh variable set SITE_BUCKET --env release --repo jaredhoward-dev/vivavere --body "$(AWS_PROFILE=vivavere terraform output -raw site_bucket_name)"
-```
-
-```
-gh variable set CLOUDFRONT_DISTRIBUTION_ID --env release --repo jaredhoward-dev/vivavere --body "$(AWS_PROFILE=vivavere terraform output -raw site_distribution_id)"
-```
-
-```
-gh variable set AWS_REGION --env release --repo jaredhoward-dev/vivavere --body us-east-1
-```
-
-None of these is a credential. The role ARN and the bucket name do contain the
-AWS account ID, and a public repository's workflow logs are public; if you'd
-rather the logs mask them, store those two as environment secrets instead
-(`gh secret set`, same arguments) and have the workflow read `secrets.` for them.
+How to store them without the values landing in the shell history is
+[`docs/deploy.md` § 5](../docs/deploy.md#5-set-the-environments-secrets-and-variable).
+The first two contain the AWS account ID, which is why they are secrets: a
+public repository's workflow logs are public, and GitHub masks only secrets.
 
 ### 4. Publish a release
 
-Publishing a GitHub Release runs the deploy workflow. It builds the site at the
-release's tag, signs in to AWS through OIDC as the deploy role, syncs the build
-into the bucket (new and changed files uploaded, files no longer in the build
-deleted), then invalidates `/*` on the distribution so the edges fetch the new
-files. The site is live a minute or so after the workflow finishes.
+Publishing a GitHub Release runs the deploy workflow, which builds the site at
+the release's tag and puts it in the bucket. How to publish, verify and what to
+do when a deploy fails: [`docs/deploy.md`](../docs/deploy.md#publish).
 
 ### Rolling back
 
-Run the deploy workflow by hand (Actions → the deploy workflow → Run workflow)
-and pick the previous release's tag. That rebuilds and republishes that version
-exactly as a release would, and is the whole procedure.
+Redeploy the previous release's tag:
+[`docs/deploy.md` § Roll back](../docs/deploy.md#roll-back). That rebuilds and
+republishes that version exactly as a release would, and is the whole
+procedure.
 
 The bucket's versioning is the fallback if a rebuild isn't possible: every
 overwritten or deleted object is kept for 30 days
@@ -201,8 +197,12 @@ registered (renews 2027-10-01), mail DNS applied.
 
 ## Local validation (no credentials)
 
+`validate` needs a local backend in place of the S3 one. The override file is
+gitignored; remove it afterwards, because while it is there an apply would use
+local state.
+
 ```
-cd infra && terraform init -backend=false && terraform fmt -check -recursive && terraform validate && terraform test
+cd infra && printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf && AWS_PROFILE=vivavere terraform init -backend=false -input=false && AWS_PROFILE=vivavere terraform fmt -check -recursive && AWS_PROFILE=vivavere terraform validate && AWS_PROFILE=vivavere terraform test; rm -f backend_override.tf
 ```
 
 The CloudFront Function has its own tests, which need only Node:

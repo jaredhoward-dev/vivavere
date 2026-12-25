@@ -11,17 +11,26 @@ name: Deploy
 #   deploy  holds the OIDC grant and the `release` environment, and runs no
 #           repository code: it only uploads the artifact `build` produced.
 #
-# Everything account-specific is a variable on the `release` environment
-# (infra/README.md § Website hosting, step 3), set from Terraform outputs:
-#   AWS_DEPLOY_ROLE_ARN          terraform output site_deploy_role_arn
-#   SITE_BUCKET                  terraform output site_bucket_name
-#   CLOUDFRONT_DISTRIBUTION_ID   terraform output site_distribution_id
-#   AWS_REGION                   optional; us-east-1 when unset
-# Repository-level variables of the same names work too. Environment variables
-# are visible only to the job that names the environment, so the check for
-# them is the deploy job's first step: until all three are set, the run fails
-# there with the missing names, before it asks AWS for anything. That makes
-# this file safe to merge before the infrastructure exists.
+# Everything account-specific lives on the `release` environment, set from
+# Terraform outputs (docs/deploy.md § One-time setup):
+#   secret    AWS_DEPLOY_ROLE_ARN          terraform output site_deploy_role_arn
+#   secret    SITE_BUCKET                  terraform output site_bucket_name
+#   variable  CLOUDFRONT_DISTRIBUTION_ID   terraform output site_distribution_id
+#   variable  AWS_REGION                   optional; us-east-1 when unset
+# The first two are secrets although neither is a credential: both contain the
+# AWS account ID, this repo's logs are public, and the runner masks a secret's
+# value in every log line from the start of the job. The distribution ID and
+# the region identify nothing private, so they are plain variables.
+#
+# Environment secrets and variables reach only the job that names the
+# environment, so the check for them is the deploy job's first step: until all
+# three are set, the run fails there with the missing names, before it asks
+# AWS for anything.
+#
+# The `release` environment must exist, with its branch and tag rule, before
+# the deploy role does (docs/deploy.md explains why). Do not publish a release
+# or dispatch this workflow before then: a run that names an environment which
+# does not exist makes GitHub create it with no rules.
 
 on:
   release:
@@ -60,7 +69,9 @@ jobs:
           # any default-branch run, and this job's output is the live site.
           package-manager-cache: false
 
-      # The same steps, in the same order, as ci.yml's `site` job.
+      # The same steps, in the same order, as ci.yml's `site` job. A release
+      # can be cut from a commit CI never saw (a tag on an older commit, a
+      # manual run), so every assertion CI makes is made again here.
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
@@ -76,9 +87,16 @@ jobs:
       - name: pnpm build
         run: pnpm build
 
+      - name: pnpm test:build
+        run: pnpm test:build
+
+      - name: CloudFront function tests
+        run: node --test infra/functions/viewer-request.test.mjs
+
       - name: built site makes no third-party requests
         run: |
           test -f build/index.html || { echo "::error::build/index.html is missing: the build produced no site."; exit 1; }
+          test -f build/404.html || { echo "::error::build/404.html is missing: CloudFront serves it for unknown paths (infra/site.tf)."; exit 1; }
           if grep -rInE 'fonts\.googleapis|fonts\.gstatic|cdn\.tailwindcss' build/; then
             echo "::error::The built site references a third-party host (matches above). Self-host it, or remove it."
             exit 1
@@ -110,34 +128,33 @@ jobs:
     permissions:
       id-token: write # request the OIDC token AWS exchanges for credentials
       contents: read
-    env:
-      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-      SITE_BUCKET: ${{ vars.SITE_BUCKET }}
-      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
-      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+    # No job-level `env:`. Each value is handed only to the steps that use it.
     steps:
-      # Names only, never the values: the bucket name and the role ARN both
-      # contain the AWS account ID and this repo's logs are public, so all
-      # three are masked before anything can print them.
-      - name: Require the deploy variables, and keep them out of the log
+      # Names only, never the values. The role ARN and the bucket name come
+      # from secrets, so the runner already prints them as `***`, here and in
+      # every later step. An unset secret or variable is an empty string.
+      - name: Require the deploy secrets and variables
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
         run: |
           missing=0
-          for name in AWS_DEPLOY_ROLE_ARN SITE_BUCKET CLOUDFRONT_DISTRIBUTION_ID; do
+          for name in AWS_DEPLOY_ROLE_ARN SITE_BUCKET; do
             if [ -z "${!name}" ]; then
-              echo "::error::Variable $name is not set on the release environment. Set it from the Terraform outputs (docs/deploy.md) and run this workflow again."
+              echo "::error::Secret $name is not set on the release environment. Set it from the Terraform outputs (docs/deploy.md) and run this workflow again."
               missing=1
             fi
           done
+          if [ -z "$CLOUDFRONT_DISTRIBUTION_ID" ]; then
+            echo "::error::Variable CLOUDFRONT_DISTRIBUTION_ID is not set on the release environment. Set it from the Terraform outputs (docs/deploy.md) and run this workflow again."
+            missing=1
+          fi
           if [ "$missing" -ne 0 ]; then
             echo "Nothing was deployed: no AWS call was made."
             exit 1
           fi
-          echo "::add-mask::$AWS_DEPLOY_ROLE_ARN"
-          echo "::add-mask::$SITE_BUCKET"
-          account_id=$(printf '%s' "$AWS_DEPLOY_ROLE_ARN" | cut -d: -f5)
-          if [ -n "$account_id" ]; then
-            echo "::add-mask::$account_id"
-          fi
+          echo "The deploy secrets and variables are set."
 
       - name: Download the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -145,53 +162,100 @@ jobs:
           name: site
           path: build
 
+      # The action exports AWS_REGION for the steps below. It also masks the
+      # account ID on its own, which the secrets do not: they mask only the
+      # whole ARN and the whole bucket name.
       - name: Assume the deploy role (GitHub OIDC, no stored keys)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           mask-aws-account-id: true
           role-session-name: vivavere-site-deploy
 
       # Three passes, ordered so the live site never points at a missing file:
       #   1. new hashed bundles go up first, beside the old ones;
-      #   2. the pages and everything else are replaced, and files no longer
-      #      in the build are deleted;
-      #   3. only then are the old bundles deleted.
+      #   2. the pages and every other file are replaced, so the pages now
+      #      name the new bundles, which are already there;
+      #   3. only then is anything deleted: files this build does not have,
+      #      old bundles included, which no page names any more.
+      # Invalidation comes last, so CloudFront refetches from a finished bucket.
       #
-      # Cache headers: files under _app/immutable/ have a content hash in
-      # their name, so a changed file is a new URL and the old one can be
-      # cached for a year. Everything else (pages, icons, sitemap, robots.txt,
-      # _app/version.json) keeps its URL across deploys, so it is `no-cache`:
-      # stored, but revalidated before each use.
+      # Passes 1 and 3 use `aws s3 sync`, pass 2 uses `aws s3 cp`. `sync`
+      # skips a file when the bucket's copy has the same size and is not
+      # older, without comparing content. That is right for _app/immutable/,
+      # where the name carries a content hash: same name, same bytes. It is
+      # wrong for pages, whose names never change. If an older run's deploy
+      # job is run again after a newer deploy, `sync` could leave a newer page
+      # of the same size in place while pass 3 deletes the bundles that page
+      # loads. `cp` uploads every file every time, so after pass 2 the pages
+      # and the bundles always come from the same build.
       #
-      # `--exclude` also shields the excluded keys from `--delete`, which is
-      # why pass 2 cannot delete old bundles and pass 3 exists.
+      # Cache headers:
+      #   _app/immutable/**          one year, immutable: a changed file is a
+      #                              new URL.
+      #   *.png, *.ico, *.svg        one day: icons and the share image keep
+      #                              their URL but rarely change, and nothing
+      #                              breaks while an old copy is still in use.
+      #   everything else            `no-cache` (stored, but revalidated before
+      #                              each use): pages, sitemap.xml, robots.txt,
+      #                              site.webmanifest, _app/version.json, and
+      #                              any file type not listed above.
       - name: 1/3 upload hashed assets (immutable, one year)
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
         run: |
           aws s3 sync build/_app/immutable/ "s3://$SITE_BUCKET/_app/immutable/" \
             --cache-control "public, max-age=31536000, immutable" \
             --no-progress
 
-      - name: 2/3 upload pages and everything else (no-cache), delete removed files
+      # Filters apply in order and the last match wins, so the trailing
+      # `--exclude "_app/immutable/*"` keeps an image the bundler hashed out of
+      # the one-day set.
+      - name: 2/3 upload pages and everything else, always
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+        run: |
+          aws s3 cp build/ "s3://$SITE_BUCKET/" \
+            --recursive \
+            --exclude "_app/immutable/*" \
+            --exclude "*.png" --exclude "*.ico" --exclude "*.svg" \
+            --cache-control "no-cache" \
+            --no-progress
+          aws s3 cp build/ "s3://$SITE_BUCKET/" \
+            --recursive \
+            --exclude "*" \
+            --include "*.png" --include "*.ico" --include "*.svg" \
+            --exclude "_app/immutable/*" \
+            --cache-control "public, max-age=86400" \
+            --no-progress
+
+      # Delete only. Every file in the build was uploaded by passes 1 and 2,
+      # so sizes match and `--size-only` makes these two syncs upload nothing;
+      # the cache headers are there in case one ever does. Two commands
+      # because `--exclude` also shields the excluded keys from `--delete`.
+      - name: 3/3 delete files the new build no longer has
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
         run: |
           aws s3 sync build/ "s3://$SITE_BUCKET/" \
             --exclude "_app/immutable/*" \
+            --size-only \
+            --delete \
             --cache-control "no-cache" \
-            --delete \
             --no-progress
-
-      - name: 3/3 delete hashed assets the new build no longer has
-        run: |
           aws s3 sync build/_app/immutable/ "s3://$SITE_BUCKET/_app/immutable/" \
-            --cache-control "public, max-age=31536000, immutable" \
+            --size-only \
             --delete \
+            --cache-control "public, max-age=31536000, immutable" \
             --no-progress
 
       # CloudFront holds its own copies; this drops them all. The role may
       # create an invalidation but not read one back, so there is no wait
       # here: it completes on its own, usually within a minute or two.
       - name: Invalidate CloudFront
+        env:
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
         run: |
           aws cloudfront create-invalidation \
             --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \

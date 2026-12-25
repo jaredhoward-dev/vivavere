@@ -46,17 +46,22 @@ locals {
     "default-src 'self'",
     # Scripts: the site's own bundles, plus inline. 'unsafe-inline' is here
     # because SvelteKit starts each prerendered page with a small inline
-    # <script> whose content differs per page, so a header cannot list its
-    # hashes. To close that gap, set `csp` in the SvelteKit config: it writes a
-    # per-page <meta> policy carrying the hashes, and a browser enforces both
-    # policies, so the stricter one wins. No eval, no other host, either way.
+    # <script> whose content differs per page, so one header for every page
+    # cannot list their hashes. This header is the outer bound, not the whole
+    # story: a page may also carry its own <meta> policy naming the hashes of
+    # its inline scripts (SvelteKit's `csp` option writes one). A browser
+    # enforces every policy it is given, so such a page is held to the
+    # narrower of the two. No eval and no other host, either way.
     "script-src 'self' 'unsafe-inline'",
-    # Styles: the site's stylesheets, plus inline. SvelteKit's wrapper element
-    # carries a `style` attribute and Svelte transitions write inline styles;
-    # attributes cannot be hashed, so this one cannot be tightened.
+    # Styles: the site's stylesheets, plus inline `style` attributes. Two
+    # things need them: the `style="display: contents"` wrapper in
+    # src/app.html, and SvelteKit's route announcer, the visually hidden
+    # element that tells screen readers a navigation happened. Attributes
+    # cannot be hashed, so this one cannot be tightened.
     "style-src 'self' 'unsafe-inline'",
-    # Images from the site; `data:` for small images inlined by the build.
-    "img-src 'self' data:",
+    # Images from the site only. The build inlines none as `data:` URIs; if
+    # one ever does, the browser blocks it and reports it in the console.
+    "img-src 'self'",
     # Fonts are self-hosted.
     "font-src 'self'",
     # fetch/XHR: SvelteKit's client router loads page data from the site.
