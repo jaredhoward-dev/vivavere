@@ -1,0 +1,41 @@
+{
+  "name": "vivavere",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "description": "Viva Vere website at vivavere.com: a SvelteKit static site (full prerender) styled with Tailwind CSS.",
+  "scripts": {
+    "//-- dev --": "SvelteKit dev server (http://localhost:7780) and a static preview (http://localhost:8880) of the built site.",
+    "dev": "vite dev --port 7780",
+    "preview": "vite preview --port 8880",
+    "//-- build --": "Production static build → ./build (adapter-static, full prerender). Fonts are self-hosted from @fontsource; the built site makes no third-party requests.",
+    "build": "vite build",
+    "//-- check --": "Type + Svelte diagnostics. svelte-kit sync first so generated types (.svelte-kit/) exist.",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts); test:scripts validates this file's script layout (scripts/check_root_scripts.mjs).",
+    "test": "vitest run",
+    "test:scripts": "node scripts/check_root_scripts.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/cormorant-garamond": "5.3.1",
+    "@fontsource/plus-jakarta-sans": "5.3.1",
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.2",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "svelte": "5.61.0",
+    "svelte-check": "4.8.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "packageManager": "pnpm@10.33.2"
+}
