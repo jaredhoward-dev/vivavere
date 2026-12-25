@@ -28,7 +28,7 @@ function verdict(scripts, opts = {}) {
 		workspaceDirs: Object.keys(TREE),
 		readManifest: (d) => TREE[d] ?? null,
 		exists: (p) => FILES.includes(p),
-		globCount: (p) => FILES.filter((f) => new RegExp(`^${p.replace(/\./g, '\\.').replace(/\*/g, '[^/]*')}$`).test(f)).length,
+		globCount: (p) => FILES.filter((f) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`).test(f)).length,
 		composeServices: opts.compose === undefined ? ['dynamodb', 'mailpit'] : opts.compose,
 	});
 	const mine = (/** @type {string[]} */ l) => l.filter((x) => !x.startsWith('dev:base:'));
