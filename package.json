@@ -23,13 +23,18 @@
     "test:build": "node scripts/check_build.mjs"
   },
   "devDependencies": {
+    "@aws-sdk/client-dynamodb": "3.1191.0",
+    "@aws-sdk/client-sesv2": "3.1191.0",
     "@fontsource/cormorant-garamond": "5.3.1",
     "@fontsource/plus-jakarta-sans": "5.3.1",
     "@sveltejs/adapter-static": "4.0.1",
     "@sveltejs/kit": "3.5.2",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@tailwindcss/vite": "4.3.5",
+    "@types/aws-lambda": "8.10.165",
     "@types/node": "26.6.12",
+    "aws-sdk-client-mock": "4.1.0",
+    "esbuild": "0.28.2",
     "svelte": "5.61.0",
     "svelte-check": "4.8.0",
     "tailwindcss": "4.3.5",
