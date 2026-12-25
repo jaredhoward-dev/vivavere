@@ -5,6 +5,9 @@
    Fonts are self-hosted: src/routes/+layout.svelte imports the @fontsource
    stylesheets, so the built site requests nothing from a third party. */
 @import 'tailwindcss';
+/* The function's code (api/) is not page markup: without this, Tailwind's
+   automatic source detection turns class-like strings in it into CSS. */
+@source not "../api";
 
 @theme {
 	/* Sage (green) family */

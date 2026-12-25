@@ -20,6 +20,9 @@ node_modules/
 build/
 .svelte-kit/
 
+# Inquiry function bundle and zip (`pnpm build:api`)
+api/dist/
+
 # Editor / OS
 .DS_Store
 .vscode/
