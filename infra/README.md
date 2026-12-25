@@ -6,8 +6,11 @@ Terraform for the Vivavere AWS account. Scope today:
 |---|---|
 | `domain.tf` | `vivavere.com` registration settings: auto-renew, transfer lock, WHOIS privacy, name servers pinned to the zone |
 | `email.tf` | Migadu mail DNS: MX, SPF + ownership TXT, DKIM, autoconfig/SRV hints, DMARC |
-| `site.tf` | Website hosting: private S3 bucket, CloudFront, certificate, DNS aliases, and the GitHub Actions deploy role |
+| `site.tf` | Website hosting: private S3 bucket, CloudFront, certificate, DNS aliases, and the GitHub Actions deploy role. Also the `/api/*` route to the inquiry function |
 | `functions/` | The CloudFront Function `site.tf` attaches (www redirect, directory indexes) and its `node --test` file |
+| `inquiry.tf` | The booking-inquiry form's backend: a Lambda function behind `/api/*`, its role, its rate-limit table, and the deploy role's right to ship its code |
+| `ses.tf` | Outbound mail for inquiries through Amazon SES: domain identity, DKIM and MAIL FROM records, configuration set, the function's right to send |
+| `alarms.tf` | Alarms on the inquiry function, its logged failures and the account's SES reputation, emailed through one SNS topic |
 | `budgets.tf` | Account-wide monthly budget with email alerts |
 | `tests/` | Plan-only `terraform test` against mocked providers (no credentials) |
 
@@ -95,8 +98,9 @@ What gets created:
 - **IAM role** `vivavere-prod-site-deploy` for the deploy workflow, and the
   account's GitHub OIDC provider if it doesn't have one. The role can be
   assumed only by a job in this repository's `release` environment, and can only
-  write to the site bucket and invalidate this distribution. No access key
-  exists anywhere.
+  write to the site bucket, invalidate this distribution and replace the
+  inquiry function's code ([Booking inquiries](#booking-inquiries)). No access
+  key exists anywhere.
 
 The steps on the GitHub side (the `release` environment, the tag ruleset, the
 environment's secrets and variable) and the order of everything are in
@@ -182,6 +186,270 @@ Close to nothing at a small site's traffic; the 10 USD budget is unchanged.
 
 Figures are from the AWS pricing pages as of 2026-12; the budget alert in
 `budgets.tf` is what catches it if they stop being true.
+
+## Booking inquiries
+
+The site's inquiry form posts JSON to `/api/inquiry` on `vivavere.com` itself.
+`inquiry.tf`, `ses.tf` and `alarms.tf` build what answers it. The function's
+code is in [`api/`](../api); Terraform builds where it runs, and the deploy
+workflow ships the code, as with the pages.
+
+```
+browser -- POST /api/inquiry --> CloudFront --signed--> Lambda function
+                                                          |-- DynamoDB: count the request
+                                                          |-- SES: email the owner
+                                                          `-- SES: confirm to the visitor
+```
+
+What gets created:
+
+- **Lambda function** `vivavere-prod-inquiry` (Node.js 24, arm64, 256 MB,
+  10 s), with its own log group kept 30 days. Terraform creates it with a
+  placeholder that answers `503`; the deploy workflow replaces the code and
+  Terraform never puts the placeholder back.
+- **Function URL** with IAM auth, and a CloudFront origin access control that
+  signs each request. Only this distribution may invoke the function; the URL
+  refuses everyone else before the function runs.
+- **CloudFront**: a second origin and an `/api/*` behavior on the existing
+  distribution. Nothing is cached. Four headers reach the function
+  (`x-amz-content-sha256`, `Content-Type`, `Origin`,
+  `CloudFront-Viewer-Address`); no cookies, no query string, not the viewer's
+  `Host`. The www redirect and index rewrite do not run on `/api/*`.
+- **DynamoDB table** `vivavere-prod-inquiry-rate`: on-demand, key `pk`, TTL on
+  `expiresAt`. It holds rate-limit counters keyed by a salted hash of the
+  visitor's address, never the address. Deletion protection is on.
+- **SES** in `us-east-1`: the domain `vivavere.com` as a sending identity with
+  Easy DKIM (three CNAMEs), a MAIL FROM of `send.vivavere.com` (an MX and an
+  SPF TXT), and a configuration set that requires TLS and suppresses addresses
+  that bounce or complain. The function may send only as
+  `bookings@vivavere.com`.
+- **Alarms**: an SNS topic that emails `budget_alert_emails`, and ten
+  CloudWatch alarms ([below](#alarms)).
+- **Deploy role**: one more policy on `vivavere-prod-site-deploy`, allowing
+  `lambda:UpdateFunctionCode`, `lambda:GetFunction` and
+  `lambda:GetFunctionConfiguration` on this one function.
+
+### Mail: SES beside Migadu
+
+Mailboxes stay on Migadu and none of its records change. SES is added beside
+them:
+
+| Record | Type | Value | Whose |
+|---|---|---|---|
+| `vivavere.com` | MX | Migadu | `email.tf`, unchanged |
+| `vivavere.com` | TXT | `v=spf1 include:spf.migadu.com -all` + ownership token | `email.tf`, unchanged |
+| `key1`…`key3._domainkey` | CNAME | Migadu | `email.tf`, unchanged |
+| `_dmarc` | TXT | the domain's one DMARC policy | `email.tf`, unchanged |
+| `<token>._domainkey` (three) | CNAME | `<token>.dkim.amazonses.com` | `ses.tf` |
+| `send` | MX | `10 feedback-smtp.us-east-1.amazonses.com` | `ses.tf` |
+| `send` | TXT | `v=spf1 include:amazonses.com -all` | `ses.tf` |
+
+The apex SPF does not name SES and must not: SPF is checked on the envelope
+sender, which for SES is `send.vivavere.com`. There is no second `_dmarc`
+record and must never be one; SES mail passes the existing policy through DKIM
+(signed as `vivavere.com`) and through SPF on the `send.` subdomain.
+
+### Variables
+
+All have working defaults; set one in the tfvars only to change it.
+
+| Variable | Default | What |
+|---|---|---|
+| `inquiry_owner_email` | `null` → `contact@vivavere.com` | Where inquiries are delivered. Keep it on the domain until SES production access is granted |
+| `inquiry_from_local_part` | `bookings` | Mail is sent from `<this>@vivavere.com`, the only address the function may use |
+| `inquiry_from_name` | `Viva Vere` | Display name on that mail |
+| `inquiry_rate_ip_max` | `5` | Inquiries per visitor address per window |
+| `inquiry_rate_ip_window_seconds` | `3600` | The window |
+| `inquiry_rate_global_daily_max` | `100` | Inquiries per UTC day from everyone together |
+| `inquiry_reserved_concurrency` | `null` (none) | Copies of the function that may run at once. Leave unset on a new account, whose concurrency limit is too low to reserve from; `0` switches the function off |
+| `inquiry_timeout_seconds` | `10` | Function timeout; CloudFront waits 5 s longer |
+| `inquiry_memory_mb` | `256` | Function memory |
+| `inquiry_log_retention_days` | `30` | Log retention |
+
+Alarm mail goes to `budget_alert_emails`, the same addresses as the budget
+alerts.
+
+### Bring-up, in order
+
+#### 1. Create `bookings@` on Migadu
+
+admin.migadu.com → Domains → `vivavere.com` → add `bookings` as an alias of
+the contact mailbox (or a mailbox of its own). Inquiry mail is sent from that
+address: SES forwards bounce and complaint notices to it, and a visitor may
+reply to it. Without the address those are lost.
+
+#### 2. Apply
+
+Two providers are new (`random`, `archive`), so initialize again first:
+
+```
+cd infra && AWS_PROFILE=vivavere terraform init -backend-config=backend.config
+```
+
+Then plan and apply with the second command of [4. Apply](#4-apply), as it
+stands.
+
+Nothing has to change in the tfvars. Read the plan before applying: it should
+add the resources above, change the distribution in place (one origin and one
+behavior added) and the deploy role's description, and **destroy nothing**.
+The distribution takes 5 to 15 minutes to roll out.
+
+After this apply, and until the first deploy, `POST /api/inquiry` answers
+`503 {"error":"not_deployed"}` from the placeholder.
+
+#### 3. Confirm the alarm subscriptions
+
+AWS sends each address in `budget_alert_emails` an email titled "AWS
+Notification - Subscription Confirmation". Follow the link in each. An address
+that has not confirmed receives no alarms, and nothing says so.
+
+#### 4. Check that SES verified the domain
+
+A few minutes after the apply (up to an hour):
+
+```
+aws sesv2 get-email-identity --email-identity vivavere.com --profile vivavere --region us-east-1 --query '{dkim:DkimAttributes.Status,verified:VerifiedForSendingStatus,mailFrom:MailFromAttributes.MailFromDomainStatus}'
+```
+
+Expected: `dkim` `SUCCESS`, `verified` `true`, `mailFrom` `SUCCESS`. While
+`dkim` is `PENDING`, SES refuses every send. If it is still pending after an
+hour, compare the `ses_dkim_records` output with what
+`dig +short CNAME <name>` returns for each of the three names.
+
+The outputs `ses_dkim_status` and `ses_verified_for_sending` show the same
+thing as of Terraform's last refresh, so right after the apply they still say
+`PENDING` and `false`.
+
+#### 5. Give the deploy workflow the function's name
+
+One more value on the `release` environment, beside the three in
+[Outputs the deploy workflow needs](#3-outputs-the-deploy-workflow-needs):
+
+| Output | Goes into | Command |
+|---|---|---|
+| `inquiry_function_name` | variable `INQUIRY_FUNCTION_NAME` | `AWS_PROFILE=vivavere terraform output -raw inquiry_function_name` |
+
+It is a variable, not a secret: the name (`vivavere-prod-inquiry`) holds no
+account ID. The workflow refuses to run without it.
+
+#### 6. Deploy
+
+Publish a release ([`docs/deploy.md`](../docs/deploy.md#publish)). The
+workflow uploads `api/dist/inquiry.zip` to the function, waits for the update
+to finish, then publishes the pages, so the form and the code that answers it
+go live together.
+
+#### 7. Test, still in the sandbox
+
+A new account's SES is in the sandbox: it delivers only to verified
+identities, at most 200 messages a day. The whole domain is a verified
+identity, so the owner's copy to `contact@vivavere.com` arrives. The
+confirmation to the visitor's address is refused.
+
+Send one inquiry through the form with an outside address. Expected: the
+inquiry arrives at the owner address, the form reports success without
+promising a confirmation email, and the
+`vivavere-prod-inquiry-confirmation-failed` alarm emails you. That alarm fires for every inquiry until step 8 is done.
+
+#### 8. Ask AWS for SES production access
+
+Console, signed in to the Vivavere account, region **US East (N. Virginia)**:
+Amazon SES → **Account dashboard** → the banner "Your Amazon SES account is in
+the sandbox" → **Request production access** (older consoles: **View Get set
+up page** → **Request production access**).
+
+- **Mail type**: Transactional.
+- **Website URL**: `https://vivavere.com`
+- **Use case description**: say what is true, in plain words. The points AWS
+  asks about:
+  - What is sent: one confirmation email to a person who has just submitted
+    the booking-inquiry form on the website, and one notification to the
+    business owner. No marketing mail, no mailing list, no purchased
+    addresses.
+  - Who receives it: only the address the person typed into the form
+    themselves, once per inquiry.
+  - Volume: a handful of messages a day. The form is rate-limited per visitor
+    and capped at 100 inquiries a day.
+  - Bounces and complaints: the account-level suppression list is on for
+    both, through the configuration set, so an address that bounces or
+    complains is not mailed again; CloudWatch alarms watch the account's
+    bounce and complaint rates at half of AWS's review thresholds.
+  - Authentication: the domain is verified with Easy DKIM, has a custom MAIL
+    FROM domain with SPF, and publishes a DMARC policy.
+- **Additional contacts**: an address you read.
+- Tick the acknowledgement, then **Submit request**.
+
+AWS answers by email, usually within a day; it may ask a follow-up question
+first. Check the result:
+
+```
+aws sesv2 get-account --profile vivavere --region us-east-1 --query '{production:ProductionAccessEnabled,sending:SendingEnabled,dailyQuota:SendQuota.Max24HourSend}'
+```
+
+`production` must be `true`. Then send one more inquiry with an outside
+address: the confirmation arrives, and its headers show `dkim=pass` and
+`spf=pass` for `vivavere.com`.
+
+### Alarms
+
+Ten alarms, all emailing `budget_alert_emails`. The email's subject starts
+`ALARM:` and names the alarm; its description says what happened and what to
+look at.
+
+| Alarm (`vivavere-prod-inquiry-…`) | Fires when |
+|---|---|
+| `errors` | The function timed out or crashed (Lambda `Errors` > 0 in 5 minutes) |
+| `throttles` | Lambda refused to run it (`Throttles` > 0 in 5 minutes) |
+| `owner-send-failed` | The owner's copy could not be sent: an inquiry was lost |
+| `confirmation-failed` | A visitor's confirmation could not be sent. Every inquiry, while in the sandbox |
+| `global-cap` | The daily cap for all visitors was reached |
+| `rate-store-error` | The rate-limit counters could not be written; the form is unlimited meanwhile |
+| `unexpected-error` | The function caught an error it has no handling for |
+| `misconfigured` | The function's environment is missing a setting |
+| `ses-bounce-rate` | The account's bounce rate is above 2.5 % (AWS reviews at 5 %) |
+| `ses-complaint-rate` | The account's complaint rate is above 0.05 % (AWS reviews at 0.1 %) |
+
+The six in the middle read the function's log: it writes one JSON line per
+event, and a metric filter counts each event name. If an event is renamed in
+`api/src/log.ts`, its filter in `alarms.tf` must be renamed with it, or the
+alarm watches nothing.
+
+### Switching the form off
+
+Set `inquiry_reserved_concurrency = 0` in the tfvars and apply: Lambda then
+refuses every request and the form shows its error message. Without Terraform:
+`aws lambda put-function-concurrency --function-name vivavere-prod-inquiry --reserved-concurrent-executions 0 --profile vivavere --region us-east-1`
+(the next apply removes it again unless the variable is set). The pages are
+unaffected either way.
+
+### What it adds to the bill
+
+Cents a month at most; the 10 USD budget is unchanged.
+
+- **Lambda**: inside the always-free allowance (1 million requests and
+  400,000 GB-seconds a month) at any volume a form sees.
+- **DynamoDB**: on-demand, two writes per inquiry, well under a cent. Storage
+  is a few kilobytes.
+- **SES**: about 0.10 USD per thousand emails, two per inquiry. At the daily
+  cap of 100 inquiries every day of a month that is about 0.60 USD.
+- **CloudWatch**: ten alarms and six custom metrics, against an always-free
+  allowance of ten each, so nothing. An eleventh alarm would cost about
+  0.10 USD a month, and a custom metric past the tenth about 0.30 USD. Logs
+  are far inside the free 5 GB.
+- **SNS**: alarm emails are inside the free 1,000 a month.
+- **Route 53**: five more records in the existing zone are free; queries for
+  them are billed like any other, fractions of a cent.
+- **CloudFront**: `/api/*` requests count against the same always-free
+  10 million as the pages. No WAF and no KMS key, which is what keeps this at
+  cents: each would cost more than everything else here together.
+
+What a flood can cost: a request past the rate limit still runs the function
+and writes a counter, but sends no mail. A million such requests in a month
+would be about 1 to 2 USD of DynamoDB writes; the daily cap bounds SES at the
+0.60 USD above. The budget alert in `budgets.tf` is the backstop.
+
+Prices are approximate, for us-east-1; check the AWS pricing pages before
+relying on one.
 
 ## Status
 

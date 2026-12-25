@@ -170,7 +170,7 @@ run "bucket_is_readable_only_by_this_distribution" {
   }
 
   assert {
-    condition     = one(aws_cloudfront_distribution.site.origin).origin_access_control_id == "EMOCKOAC"
+    condition     = one([for o in aws_cloudfront_distribution.site.origin : o if o.origin_id == "s3-site"]).origin_access_control_id == "EMOCKOAC"
     error_message = "The distribution must reach the bucket through the Origin Access Control."
   }
 

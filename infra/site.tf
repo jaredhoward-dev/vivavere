@@ -3,10 +3,14 @@
 #
 # The site is a fully prerendered SvelteKit build (adapter-static,
 # `trailingSlash: 'always'`): plain files, every page at `<path>/index.html`,
-# plus a `404.html`. Nothing runs server-side, so the whole stack is storage, a
-# CDN and DNS:
+# plus a `404.html`. The pages are storage, a CDN and DNS:
 #
 #   viewer -> Route 53 alias -> CloudFront (TLS, headers, redirects) -> S3
+#
+# One thing does run server-side: the booking-inquiry form posts to
+# `/api/inquiry` on this same hostname, and the distribution sends `/api/*` to
+# a Lambda function instead of the bucket (the second origin and the ordered
+# behavior below; everything else about it is in inquiry.tf).
 #
 # The bucket is never public. CloudFront reads it through Origin Access
 # Control, and the bucket policy names this one distribution.
@@ -314,9 +318,13 @@ resource "aws_cloudfront_response_headers_policy" "site" {
   }
 }
 
-# No WAF: a web ACL costs more per month than this whole account's budget, and
-# the origin is a private bucket of static files with no forms, logins or
-# query handling to protect. Revisit if the site ever gains a backend.
+# No WAF: a web ACL with one rule costs 6 USD a month before any traffic,
+# against a 10 USD budget for the whole account. The pages are static files
+# from a private bucket with nothing to attack. The one backend, the inquiry
+# function behind /api/*, defends itself instead: it is unreachable except
+# through this distribution, it counts requests per visitor address and per
+# day before it sends anything, and its alarms (alarms.tf) report a flood.
+# Revisit if the API ever holds a login or data worth guessing at.
 #trivy:ignore:AWS-0011
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
@@ -341,6 +349,29 @@ resource "aws_cloudfront_distribution" "site" {
     origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
 
+  # The inquiry function (inquiry.tf), through its Function URL.
+  origin {
+    origin_id = local.inquiry_origin_id
+    # `url_id` is the URL's stable host label:
+    # https://<url_id>.lambda-url.<region>.on.aws/
+    domain_name              = "${aws_lambda_function_url.inquiry.url_id}.lambda-url.${var.aws_region}.on.aws"
+    origin_access_control_id = aws_cloudfront_origin_access_control.inquiry.id
+
+    custom_origin_config {
+      # A Function URL answers on HTTPS only, and a signed request must not
+      # travel in the clear. The HTTP port is required by the block and unused.
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+      http_port              = 80
+      https_port             = 443
+
+      # How long CloudFront waits for the answer. A little longer than the
+      # function may run: its timeout does not count a cold start, and the
+      # function's own error is a better answer than CloudFront's 504.
+      origin_read_timeout = var.inquiry_timeout_seconds + 5
+    }
+  }
+
   default_cache_behavior {
     target_origin_id       = local.site_origin_id
     viewer_protocol_policy = "redirect-to-https"
@@ -357,11 +388,51 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
+  # /api/* goes to the inquiry function. The path is passed on unchanged, so
+  # the function sees `/api/inquiry`.
+  ordered_cache_behavior {
+    path_pattern     = "/api/*"
+    target_origin_id = local.inquiry_origin_id
+
+    # Refused over http, not redirected: a browser follows a redirect of a
+    # POST with a GET, which would lose the form quietly.
+    viewer_protocol_policy = "https-only"
+
+    # CloudFront offers GET/HEAD, GET/HEAD/OPTIONS, or all seven; POST comes
+    # only with all seven. The function answers 405 to the ones it does not
+    # take. Nothing is cached whatever `cached_methods` says (the cache policy
+    # has a zero TTL); the argument is required.
+    allowed_methods = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods  = ["GET", "HEAD"]
+    compress        = true
+
+    cache_policy_id            = local.cloudfront_caching_disabled_policy_id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.inquiry_api.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.inquiry_api.id
+
+    # No function_association, on purpose. The viewer-request function is
+    # written for pages: it would answer `POST /api/inquiry` with a redirect
+    # to `/api/inquiry/`, and a request on www with a redirect to the apex,
+    # and a redirected POST arrives as a GET. So the API answers on both
+    # hostnames as it is asked. That is harmless: no page is served from www
+    # to post from there, and the function checks the Origin header itself.
+  }
+
   # A missing object comes back from S3 as 403, not 404: CloudFront has no
   # s3:ListBucket on the bucket, and S3 will not confirm to such a caller that
   # a key does not exist. Both are turned into the site's own 404 page with a
   # real 404 status. The short TTL keeps a page published a minute ago from
   # being reported missing for long.
+  #
+  # These apply to every behavior, /api/* included: CloudFront has no
+  # per-behavior error pages. A 403 or 404 from the inquiry function would
+  # reach the form as the HTML 404 page, not as JSON, so the API's contract
+  # never uses those two codes (it answers 400, 405, 429 and 5xx). Do not add
+  # one. The case that remains is Lambda's own 403, when a request fails the
+  # signature check (a POST without a correct x-amz-content-sha256, or the
+  # access control detached): the caller gets the 404 page. Accepted: only a
+  # broken client or a misconfiguration sees it, and the form treats any
+  # non-JSON answer as a failure.
   dynamic "custom_error_response" {
     for_each = toset([403, 404])
     content {
@@ -468,7 +539,7 @@ locals {
 
 resource "aws_iam_role" "site_deploy" {
   name        = "${local.site_name}-deploy"
-  description = "Assumed by the ${var.github_repository} deploy workflow to publish the ${var.domain_name} website."
+  description = "Assumed by the ${var.github_repository} deploy workflow to publish the ${var.domain_name} website and ship its inquiry function."
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -492,9 +563,11 @@ resource "aws_iam_role" "site_deploy" {
   })
 }
 
-# What a deploy needs and nothing more: list the bucket (sync compares against
-# it), write and delete objects, and invalidate this one distribution. No
-# s3:GetObject: a sync that uploads never reads objects back.
+# What publishing the pages needs and nothing more: list the bucket (sync
+# compares against it), write and delete objects, and invalidate this one
+# distribution. No s3:GetObject: a sync that uploads never reads objects back.
+# The role's other policy, for shipping the inquiry function's code, is in
+# inquiry.tf.
 resource "aws_iam_role_policy" "site_deploy" {
   name = "publish-site"
   role = aws_iam_role.site_deploy.id
