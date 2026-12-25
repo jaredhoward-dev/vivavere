@@ -83,6 +83,16 @@ export function buildInquiryRequest(
 	};
 }
 
+/**
+ * The size, in bytes, of the body `submitInquiry` would post for `request`:
+ * its JSON as UTF-8. The elapsed time is counted at its longest, so the
+ * answer does not depend on when the request is sent.
+ */
+export function inquiryBodyBytes(request: InquiryRequest): number {
+	const body = JSON.stringify({ ...request, elapsedMs: Number.MAX_SAFE_INTEGER });
+	return new TextEncoder().encode(body).length;
+}
+
 /** Lower-case hex SHA-256 of `text` as UTF-8, the bytes `fetch` sends for a string body. */
 export async function sha256Hex(text: string, subtle: Pick<SubtleCrypto, 'digest'>): Promise<string> {
 	const digest = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(text)));

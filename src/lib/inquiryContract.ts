@@ -17,8 +17,13 @@ export const INQUIRY_LIMITS = {
 	goals: 2000
 } as const;
 
-/** The largest request body the function reads, in bytes. */
-export const INQUIRY_MAX_BODY_BYTES = 8 * 1024;
+/**
+ * The largest request body the function reads, in bytes. Every field at its
+ * limit is under 8 KiB of ordinary text but can reach about 15 KiB when the
+ * text is characters JSON writes as six-byte escapes, so the cap sits above
+ * that: no request within the field limits is refused for its size.
+ */
+export const INQUIRY_MAX_BODY_BYTES = 16 * 1024;
 
 /**
  * A submission arriving sooner than this after the form opened was not typed

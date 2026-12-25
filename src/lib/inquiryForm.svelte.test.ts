@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { INQUIRY_LIMITS, INQUIRY_MIN_ELAPSED_MS, type InquiryRequest } from './inquiryContract.ts';
-import { InquiryForm, type InquiryFormDeps } from './inquiryForm.svelte.ts';
+import {
+	INQUIRY_LIMITS,
+	INQUIRY_MAX_BODY_BYTES,
+	INQUIRY_MIN_ELAPSED_MS,
+	type InquiryRequest
+} from './inquiryContract.ts';
+import {
+	FAILURE_MIN_SENDING_MS,
+	InquiryForm,
+	type InquiryFormDeps
+} from './inquiryForm.svelte.ts';
 import type { SubmitOutcome } from './inquirySubmit.ts';
 
 const SENT: SubmitOutcome = { kind: 'sent', confirmation: 'sent' };
@@ -208,14 +217,30 @@ describe('elapsed time', () => {
 		expect(time.sleeps).toEqual([]);
 	});
 
-	it('starts again when the dialog reopens', async () => {
+	it('keeps counting across a reopen while what was typed is kept, so a second try is not held', async () => {
 		const { form, send, time } = filledForm({ kind: 'failed' });
 		await form.submit('intro');
 		expect(send.mock.calls[0][0].elapsedMs).toBe(10_000);
 		form.closed();
 		time.advance(500_000);
 		form.opened();
+		time.advance(300);
+		time.sleeps.length = 0;
+		await form.submit('intro');
+		// No hold before sending; the only wait is the one that shows the failure.
+		expect(time.sleeps).toEqual([FAILURE_MIN_SENDING_MS]);
+		expect(send.mock.calls[1][0].elapsedMs).toBe(510_500 + 300);
+	});
+
+	it('starts again when an empty form reopens', async () => {
+		const { form, send, time } = filledForm();
+		await form.submit('intro');
+		form.closed();
+		time.advance(500_000);
+		form.opened();
 		time.advance(3_000);
+		form.name = 'Ada';
+		form.email = 'ada@example.com';
 		await form.submit('intro');
 		expect(send.mock.calls[1][0].elapsedMs).toBe(3_000);
 	});
@@ -251,7 +276,112 @@ describe('elapsed time', () => {
 	});
 });
 
+describe('the hold cannot hang', () => {
+	function quickForm(now: () => number, sleep: (ms: number) => Promise<void>) {
+		const send = vi.fn(async (_request: InquiryRequest) => SENT);
+		const form = new InquiryForm({ send, now, sleep });
+		form.opened();
+		form.name = 'Ada';
+		form.email = 'ada@example.com';
+		return { form, send };
+	}
+
+	it('gives up on a clock that stands still once the waits add up, and reports the minimum', async () => {
+		const sleeps: number[] = [];
+		const { form, send } = quickForm(
+			() => 5_000,
+			async (ms) => void sleeps.push(ms)
+		);
+		await form.submit('intro');
+		expect(form.status).toBe('sent');
+		expect(sleeps).toEqual([INQUIRY_MIN_ELAPSED_MS, INQUIRY_MIN_ELAPSED_MS]);
+		expect(send.mock.calls[0][0].elapsedMs).toBe(INQUIRY_MIN_ELAPSED_MS);
+	});
+
+	it('never waits longer than the minimum at a time when the clock runs backwards', async () => {
+		let now = 1_000_000;
+		const sleeps: number[] = [];
+		const { form, send } = quickForm(
+			() => now,
+			async (ms) => {
+				sleeps.push(ms);
+				// Each wait finds the clock an hour earlier than before.
+				now -= 3_600_000;
+			}
+		);
+		await form.submit('intro');
+		expect(form.status).toBe('sent');
+		expect(Math.max(...sleeps)).toBeLessThanOrEqual(INQUIRY_MIN_ELAPSED_MS);
+		expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(2 * INQUIRY_MIN_ELAPSED_MS);
+		expect(send.mock.calls[0][0].elapsedMs).toBe(INQUIRY_MIN_ELAPSED_MS);
+	});
+
+	it('is not restarted by the dialog closing and opening again mid-hold', async () => {
+		const time = fakeTime();
+		let release!: () => void;
+		const sleeps: number[] = [];
+		const sleep = (ms: number) =>
+			new Promise<void>((resolve) => {
+				sleeps.push(ms);
+				release = () => {
+					time.advance(ms);
+					resolve();
+				};
+			});
+		const { form, send } = quickForm(time.now, sleep);
+		time.advance(500);
+		const pending = form.submit('intro');
+		form.closed();
+		form.opened();
+		release();
+		await pending;
+		expect(sleeps).toEqual([INQUIRY_MIN_ELAPSED_MS - 500]);
+		expect(send.mock.calls[0][0].elapsedMs).toBe(INQUIRY_MIN_ELAPSED_MS);
+	});
+});
+
+describe('a request too large for the API', () => {
+	it('fits under the cap even when every field is full of six-byte escapes', async () => {
+		const { form, send } = filledForm();
+		// Control characters take six bytes each in JSON: the heaviest text
+		// the field limits allow. The cap is set above it, so the size guard
+		// in submit() never fires for a request within those limits.
+		form.name = `a${'\u0001'.repeat(INQUIRY_LIMITS.name - 2)}a`;
+		form.preferred = `a${'\u0001'.repeat(INQUIRY_LIMITS.preferred - 2)}a`;
+		form.goals = `a${'\u0001'.repeat(INQUIRY_LIMITS.goals - 2)}a`;
+		expect(form.goals.length).toBe(INQUIRY_LIMITS.goals);
+		await form.submit('intro');
+		expect(form.errors).toEqual({});
+		expect(send).toHaveBeenCalledOnce();
+		const body = JSON.stringify(send.mock.calls[0][0]);
+		expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(INQUIRY_MAX_BODY_BYTES);
+	});
+
+	it('lets through the longest note in a three-byte script with every other field full', async () => {
+		const { form, send } = filledForm();
+		form.name = '漢'.repeat(INQUIRY_LIMITS.name);
+		form.email = `${'漢'.repeat(INQUIRY_LIMITS.email - 9)}@漢.漢漢漢漢漢漢`;
+		form.preferred = '漢'.repeat(INQUIRY_LIMITS.preferred);
+		form.goals = '漢'.repeat(INQUIRY_LIMITS.goals);
+		await form.submit('foundations');
+		expect(form.errors).toEqual({});
+		expect(send).toHaveBeenCalledOnce();
+		const body = JSON.stringify(send.mock.calls[0][0]);
+		expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(INQUIRY_MAX_BODY_BYTES);
+	});
+});
+
 describe('after a request is sent', () => {
+	it('ignores a submit while the "received" screen is up', async () => {
+		const { form, send } = filledForm();
+		await form.submit('intro');
+		await form.submit('intro');
+		expect(form.status).toBe('sent');
+		expect(form.receipt).not.toBeNull();
+		expect(form.errors).toEqual({});
+		expect(send).toHaveBeenCalledOnce();
+	});
+
 	it('keeps a receipt and forgets everything typed', async () => {
 		const { form } = filledForm();
 		form.website = 'x';
@@ -286,6 +416,39 @@ describe('after a request is sent', () => {
 		expect(form.status).toBe('editing');
 		expect(form.receipt).toBeNull();
 		expect(form.name).toBe('');
+	});
+});
+
+describe('a failure that comes back at once', () => {
+	it('still shows "sending" long enough to be seen', async () => {
+		for (const kind of ['failed', 'rate_limited', 'offline'] as const) {
+			const { form, time } = filledForm({ kind });
+			await form.submit('intro');
+			expect(time.sleeps, kind).toEqual([FAILURE_MIN_SENDING_MS]);
+			expect(form.status, kind).toBe('failed');
+		}
+	});
+
+	it('adds no wait when the request itself took that long', async () => {
+		const time = fakeTime();
+		const send = vi.fn(async (_request: InquiryRequest): Promise<SubmitOutcome> => {
+			time.advance(FAILURE_MIN_SENDING_MS + 1);
+			return { kind: 'failed' };
+		});
+		const { form } = filledForm(SENT, { send, now: time.now, sleep: time.sleep });
+		time.advance(10_000);
+		await form.submit('intro');
+		expect(time.sleeps).toEqual([]);
+		expect(form.status).toBe('failed');
+	});
+
+	it('does not delay a sent request or a field the API refuses', async () => {
+		const sent = filledForm();
+		await sent.form.submit('intro');
+		expect(sent.time.sleeps).toEqual([]);
+		const refused = filledForm({ kind: 'invalid', fields: { email: 'invalid' } });
+		await refused.form.submit('intro');
+		expect(refused.time.sleeps).toEqual([]);
 	});
 });
 

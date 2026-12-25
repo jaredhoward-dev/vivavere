@@ -3,7 +3,7 @@
 	// button through the shared state in booking.svelte.ts.
 	//
 	// Submitting posts the request to the site's own inquiry API, which emails
-	// it to the coach and a copy to the visitor. This component only draws and
+	// it to the coach and, when it can, a short note to the visitor. This component only draws and
 	// moves focus: what is typed, the error under each field and the state of
 	// a submit live in inquiryForm.svelte.ts, and the request itself is made by
 	// inquirySubmit.ts. What the visitor types is held in memory only, never
@@ -40,22 +40,34 @@
 	// is 5.0:1 on the white field and 4.9:1 on the dialog (3:1 needed for a
 	// control's edge, as for the focus ring, which is the same colour), and the
 	// placeholder, which carries hint text, is 5.2:1 on white (4.5:1 needed).
+	// Labels, helper text and notes (charcoal at 70%) are 5.1:1 on the dialog.
 	//
 	// While a request is sending the fields turn sage-light to show they are
 	// locked: on it charcoal text is 11.9:1, the placeholder 4.9:1 and the
 	// border 4.4:1.
 	//
-	// The error red, #a3271f, is not a theme colour because nothing else on the
-	// site reports an error. As text it is 7.1:1 on the dialog and 6.6:1 on the
-	// failure notice's #fdf1ef (4.5:1 needed); as a field's border or the
-	// notice's edge it is 7.3:1 on white and 7.1:1 on the dialog (3:1 needed).
-	// Charcoal body text on the notice is 12.4:1, and 6.8:1 at 80%.
+	// The error colours are `alert` and `alert-light` in app.css, where their
+	// ratios are noted.
+	//
+	// Field text is 16px, never smaller: iOS Safari zooms the whole page in on
+	// a focused field with smaller text and does not zoom back out.
+	//
+	// Wherever a ring replaces the outline the class is `outline-hidden`, which
+	// keeps a transparent outline for Windows' forced-colours mode to paint. A
+	// ring is a shadow, and forced colours drop shadows, so removing the
+	// outline outright would leave no focus mark there at all.
 	const inputBase =
-		'w-full px-4 py-3 rounded-2xl border text-sm text-charcoal placeholder:text-charcoal/70 focus:outline-none focus:ring-2';
+		'w-full px-4 py-3 sm:py-2.5 rounded-2xl border text-base text-charcoal placeholder:text-charcoal/70 focus:outline-hidden focus:ring-2';
 	const labelClass = 'block text-xs font-bold uppercase tracking-wider text-charcoal/70 mb-1.5';
-	const errorClass = 'mt-1.5 text-sm font-semibold text-[#a3271f] leading-snug';
+	const optionalClass = 'font-medium normal-case tracking-normal';
+	// A link inside a sentence is only as tall as its line of text. The
+	// invisible `after` box makes it a 44px-tall target for a thumb without
+	// moving the text or stretching the focus ring.
 	const noteLinkClass =
-		'font-semibold text-charcoal underline underline-offset-4 decoration-tide-dark hover:text-tide-deep';
+		"relative font-semibold text-charcoal underline underline-offset-4 decoration-tide-dark hover:text-tide-deep rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-sage-dark after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-['']";
+	// Each a 44px-tall target of its own.
+	const failureLinkClass =
+		'min-h-11 inline-flex items-center text-sm font-semibold text-charcoal underline underline-offset-4 decoration-alert rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-alert';
 
 	/** Show the character count once this few characters are left. */
 	const COUNTER_WITHIN = 200;
@@ -65,6 +77,7 @@
 	let formElement = $state<HTMLFormElement>();
 	let sentHeading = $state<HTMLHeadingElement>();
 	let failureNotice = $state<HTMLDivElement>();
+	let submitButton = $state<HTMLButtonElement>();
 	/** The element that had focus when the dialog opened (the booking button). */
 	let opener: HTMLElement | null = null;
 	/** True when the press began on the backdrop, so a text drag cannot close. */
@@ -97,11 +110,13 @@
 			: null
 	);
 	const goalsCounterShown = $derived(form.goals.length >= INQUIRY_LIMITS.goals - COUNTER_WITHIN);
+	/** `maxlength` stops the typing without a word; the counter then says why. */
+	const goalsFull = $derived(form.goals.length >= INQUIRY_LIMITS.goals);
 
 	/** A control's classes: locked while sending, red-edged while it has an error. */
 	function inputClass(field: InquiryField): string {
 		const edge = form.errors[field]
-			? 'border-[#a3271f] focus:ring-[#a3271f]'
+			? 'border-alert focus:ring-alert'
 			: 'border-sage-dark focus:ring-sage-dark';
 		return `${inputBase} ${sending ? 'bg-sage-light' : 'bg-white'} ${edge}`;
 	}
@@ -112,33 +127,39 @@
 		return reason ? bookingForm.errors[field][reason] : '';
 	}
 
-	/** `aria-describedby` for a field: its fixed notes, then its error if any. */
+	/**
+	 * `aria-describedby` for a field: its error, if any, then its fixed notes.
+	 * The error comes first because it is what the visitor was sent here to fix.
+	 */
 	function describedBy(field: InquiryField, ...notes: (string | false)[]): string | undefined {
 		const ids = notes.filter((id) => id !== false);
-		if (form.errors[field]) ids.push(`${controlIds[field]}-error`);
+		if (form.errors[field]) ids.unshift(`${controlIds[field]}-error`);
 		return ids.length > 0 ? ids.join(' ') : undefined;
 	}
 
 	/**
-	 * Focuses the failure notice and scrolls the form so the notice sits in the
-	 * middle of it (or starts at its top, when the notice is the taller), with
-	 * its text and links in view. The form is scrolled by hand: `focus()` alone
-	 * stops as soon as one edge shows, and `scrollIntoView` also scrolls the
-	 * dialog itself, which slides the fixed header out of sight.
+	 * Focuses the failure notice and scrolls the form so the notice starts just
+	 * under the header. Whatever fits below it shows too: on all but the
+	 * shortest screens that is the whole notice and the button to try again.
+	 * The form is scrolled by hand because `focus()` alone stops as soon as one
+	 * edge of the notice shows.
 	 */
 	function showFailureNotice(): void {
 		if (!failureNotice || !formElement) return;
 		failureNotice.focus({ preventScroll: true });
-		const notice = failureNotice.getBoundingClientRect();
-		const view = formElement.getBoundingClientRect();
-		const fromTop = notice.top - view.top;
-		formElement.scrollTop += fromTop - Math.max(0, (view.height - notice.height) / 2);
+		const fromTop =
+			failureNotice.getBoundingClientRect().top - formElement.getBoundingClientRect().top;
+		formElement.scrollTop += fromTop - 12;
 	}
 
 	/**
 	 * Puts focus where the form's state says the visitor should be: the
 	 * "received" heading, the failure notice, or the first field with an
-	 * error, so each is announced. Does nothing while the dialog is closed.
+	 * error. Moving focus is also how each result is announced, once: the
+	 * heading and the notice are described (`aria-describedby`) by the text
+	 * that goes with them, and neither is a live region as well, which would
+	 * have a screen reader say the same thing twice. Does nothing while the
+	 * dialog is closed.
 	 */
 	async function focusOutcome(): Promise<void> {
 		await tick();
@@ -198,36 +219,52 @@
 		);
 	}
 
-	/**
-	 * Enter in a one-line field moves to the next field instead of submitting.
-	 * A phone keyboard's Enter key is labelled "next" here (`enterkeyhint`), and
-	 * a half-filled form sent by a stray Enter only earns the visitor a set of
-	 * error messages. The submit button is the one way to send.
-	 */
-	function nextOnEnter(event: KeyboardEvent, next: InquiryField): void {
-		// Enter that confirms an input-method composition is not a field change.
-		if (event.key !== 'Enter' || event.isComposing) return;
-		event.preventDefault();
-		document.getElementById(controlIds[next])?.focus();
-	}
-
+	// Enter in a one-line field submits the form, as it does in any form on
+	// the web: nothing here intercepts the key. A form sent early that way is
+	// not lost or half-sent. It is validated like any other submit, each
+	// problem gets its message and focus lands on the first one.
 	async function handleSubmit(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
+		// Enter pressed in a field leaves focus in that field, and a field that
+		// is locked while sending says nothing useful to a screen reader. Focus
+		// goes to the button, whose label says what is happening. (A click
+		// already put it there.)
+		const starting = form.status !== 'sending';
 		// The form ignores a second submit while one is on its way.
-		await form.submit(booking.programId);
+		const settled = form.submit(booking.programId);
+		if (starting && form.status === 'sending') submitButton?.focus({ preventScroll: true });
+		await settled;
 		await focusOutcome();
 	}
 </script>
 
+<!-- An error is a sentence, in the alert colour, with a mark in front of it:
+     never told by colour alone. -->
 {#snippet fieldError(field: InquiryField)}
 	{#if form.errors[field]}
-		<p id="{controlIds[field]}-error" class={errorClass}>{errorText(field)}</p>
+		<p
+			id="{controlIds[field]}-error"
+			class="mt-1.5 flex gap-1.5 text-sm font-semibold text-alert leading-snug"
+		>
+			<svg class="shrink-0 w-4 h-4 mt-0.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+				<circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.5" />
+				<path d="M8 4.5v4.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+				<circle cx="8" cy="11.25" r="1" fill="currentColor" />
+			</svg>
+			<span>{errorText(field)}</span>
+		</p>
 	{/if}
 {/snippet}
 
 <!-- The dialog is a column that never outgrows the screen: the header stays
      put and the form or the "received" screen scrolls beneath it. `flex` is
-     applied only while open, so the closed dialog keeps `display: none`. -->
+     applied only while open, so the closed dialog keeps `display: none`.
+
+     The dialog itself must never scroll, or the header slides out of sight.
+     `overflow-hidden` hides what overflows but still lets a focus move scroll
+     to it, so the two scrolling areas below are `relative`: that keeps their
+     visually hidden text (`sr-only`, the honeypot) positioned inside them,
+     where it scrolls with them and cannot overflow the dialog. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
 	bind:this={dialog}
@@ -244,13 +281,21 @@
 	}}
 >
 	<div
-		class="shrink-0 bg-linear-to-r from-sage-light to-tide-light px-6 py-5 border-b border-sage/15 flex items-center justify-between gap-4"
+		class="shrink-0 bg-linear-to-r from-sage-light to-tide-light px-5 py-4 sm:px-6 sm:py-5 [@media(max-height:32rem)]:py-2! border-b border-sage/15 flex items-center justify-between gap-4"
 	>
-		<div>
-			<span class="text-[11px] font-bold uppercase tracking-widest text-sage-deep block">
+		<!-- The header stays put, so it is kept small where height is scarce: a
+		     smaller title on a phone, and on a screen under 32rem tall (a phone
+		     on its side) no eyebrow either. -->
+		<div class="min-w-0">
+			<span
+				class="text-[11px] font-bold uppercase tracking-widest text-sage-deep block [@media(max-height:32rem)]:hidden"
+			>
 				{bookingForm.eyebrow}
 			</span>
-			<h2 id="booking-modal-title" class="font-serif text-2xl font-bold text-charcoal">
+			<h2
+				id="booking-modal-title"
+				class="font-serif text-xl sm:text-2xl leading-tight font-bold text-charcoal"
+			>
 				{bookingForm.heading}
 			</h2>
 		</div>
@@ -259,7 +304,7 @@
 		<button
 			type="button"
 			aria-label={bookingForm.closeLabel}
-			class="shrink-0 w-11 h-11 rounded-full bg-white/80 hover:bg-white text-charcoal flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-dark"
+			class="shrink-0 w-11 h-11 rounded-full bg-white/80 hover:bg-white text-charcoal flex items-center justify-center transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-sage-dark"
 			onclick={closeDialog}
 		>
 			<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -273,7 +318,8 @@
 		</button>
 	</div>
 
-	<!-- Always present, so a screen reader hears the text arrive. -->
+	<!-- Always present, so a screen reader hears the text arrive. Only the
+	     start of sending is said here; focus announces how it ended. -->
 	<p class="sr-only" role="status" aria-live="polite">
 		{sending ? bookingForm.sendingStatus : ''}
 	</p>
@@ -283,7 +329,7 @@
 			bind:this={formElement}
 			novalidate
 			aria-busy={sending}
-			class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 sm:p-8 space-y-4"
+			class="relative flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:px-8 sm:py-6 space-y-4"
 			onsubmit={handleSubmit}
 		>
 			<p class="text-sm text-charcoal/80 bg-tide-light rounded-2xl px-4 py-3">
@@ -298,7 +344,9 @@
 
 			<div>
 				<label for={controlIds.programId} class={labelClass}>{fields.program.label}</label>
-				<!-- A select has no read-only state, so it is disabled while sending. -->
+				<!-- A select has no read-only state, so it is disabled while sending.
+				     `truncate`: a label too long for a narrow phone ends in an
+				     ellipsis, not mid-letter; the open list shows each in full. -->
 				<select
 					id={controlIds.programId}
 					name="program"
@@ -307,7 +355,7 @@
 					aria-describedby={describedBy('programId')}
 					bind:value={booking.programId}
 					onchange={() => form.clearError('programId')}
-					class="{inputClass('programId')} font-semibold disabled:opacity-100"
+					class="{inputClass('programId')} font-semibold truncate disabled:opacity-100"
 				>
 					{#each programs as program (program.id)}
 						<option value={program.id}>{program.bookingLabel}</option>
@@ -317,11 +365,13 @@
 			</div>
 
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<!-- The * is for the eye and hidden from assistive technology, which
+				     reads `required` on the input itself; saying it in the label as
+				     well would have it read twice. -->
 				<div>
 					<label for={controlIds.name} class={labelClass}>
 						{fields.name.label}
 						<span aria-hidden="true">*</span>
-						<span class="sr-only">({bookingForm.requiredLabel})</span>
 					</label>
 					<input
 						type="text"
@@ -329,7 +379,6 @@
 						name="name"
 						autocomplete="name"
 						autocapitalize="words"
-						enterkeyhint="next"
 						required
 						readonly={sending}
 						maxlength={INQUIRY_LIMITS.name}
@@ -338,7 +387,6 @@
 						aria-describedby={describedBy('name')}
 						bind:value={form.name}
 						oninput={() => form.clearError('name')}
-						onkeydown={(event) => nextOnEnter(event, 'email')}
 						class={inputClass('name')}
 					/>
 					{@render fieldError('name')}
@@ -347,7 +395,6 @@
 					<label for={controlIds.email} class={labelClass}>
 						{fields.email.label}
 						<span aria-hidden="true">*</span>
-						<span class="sr-only">({bookingForm.requiredLabel})</span>
 					</label>
 					<input
 						type="email"
@@ -358,7 +405,6 @@
 						autocapitalize="none"
 						autocorrect="off"
 						spellcheck="false"
-						enterkeyhint="next"
 						required
 						readonly={sending}
 						maxlength={INQUIRY_LIMITS.email}
@@ -367,7 +413,6 @@
 						aria-describedby={describedBy('email')}
 						bind:value={form.email}
 						oninput={() => form.clearError('email')}
-						onkeydown={(event) => nextOnEnter(event, 'preferred')}
 						class={inputClass('email')}
 					/>
 					{@render fieldError('email')}
@@ -377,7 +422,7 @@
 			<div>
 				<label for={controlIds.preferred} class={labelClass}>
 					{fields.date.label}
-					<span class="font-medium normal-case tracking-normal">({bookingForm.optionalLabel})</span>
+					<span class={optionalClass}>({bookingForm.optionalLabel})</span>
 				</label>
 				<input
 					type="text"
@@ -385,7 +430,6 @@
 					name="preferred"
 					autocomplete="off"
 					autocapitalize="sentences"
-					enterkeyhint="next"
 					readonly={sending}
 					maxlength={INQUIRY_LIMITS.preferred}
 					placeholder={fields.date.placeholder}
@@ -393,7 +437,6 @@
 					aria-describedby={describedBy('preferred')}
 					bind:value={form.preferred}
 					oninput={() => form.clearError('preferred')}
-					onkeydown={(event) => nextOnEnter(event, 'goals')}
 					class={inputClass('preferred')}
 				/>
 				{@render fieldError('preferred')}
@@ -402,9 +445,13 @@
 			<div>
 				<label for={controlIds.goals} class={labelClass}>
 					{fields.goals.label}
-					<span class="font-medium normal-case tracking-normal">({bookingForm.optionalLabel})</span>
+					<span class={optionalClass}>({bookingForm.optionalLabel})</span>
 				</label>
-				<!-- No enterkeyhint: Enter is a new line here. -->
+				<!-- Before the field, not after it: what to leave out should be read
+				     before anything is typed. -->
+				<p id="booking-goals-help" class="mb-2 text-xs text-charcoal/70 leading-relaxed">
+					{fields.goals.helper}
+				</p>
 				<textarea
 					id={controlIds.goals}
 					name="goals"
@@ -422,73 +469,90 @@
 					)}
 					bind:value={form.goals}
 					oninput={() => form.clearError('goals')}
-					class={inputClass('goals')}
+					class="{inputClass('goals')} block"
 				></textarea>
 				{@render fieldError('goals')}
-				<p id="booking-goals-help" class="mt-1.5 text-xs text-charcoal/70 leading-relaxed">
-					{fields.goals.helper}
-				</p>
-				<!-- Quiet until the limit is near. Not a live region: read with the
-				     field's description, not on every keystroke. -->
+				<!-- Quiet until the limit is near, plain once it is reached. Not a live
+				     region: read with the field's description, not on every keystroke. -->
 				{#if goalsCounterShown}
-					<p id="booking-goals-count" class="mt-1 text-xs text-charcoal/70 text-right">
+					<p
+						id="booking-goals-count"
+						class="mt-1.5 text-xs text-right {goalsFull
+							? 'font-semibold text-charcoal'
+							: 'text-charcoal/70'}"
+					>
 						{countFormat.format(form.goals.length)}{fields.goals.counter.of}{countFormat.format(
 							INQUIRY_LIMITS.goals
-						)}{fields.goals.counter.after}
+						)}{fields.goals.counter.after}{goalsFull ? fields.goals.counter.atLimit : ''}
 					</p>
 				{/if}
 			</div>
 
 			<!-- The honeypot: a field only automated submissions fill. It is moved
 			     off-screen, not `display: none` (which the simplest bots skip), and
-			     kept from keyboards, screen readers and autofill. -->
-			<div aria-hidden="true" class="absolute -left-[9999px] w-px h-px overflow-hidden">
-				<label for="booking-website">{fields.website.label}</label>
+			     kept from keyboards and screen readers.
+
+			     A person can still fill it without knowing: a browser or password
+			     manager filling in the form for them. The API would then drop a
+			     real request in silence, so everything here discourages that. The
+			     request names this value `website`, but the input does not (its
+			     value reaches the request through the form's state, not its
+			     `name`), its label names nothing a contact card holds, and it
+			     carries the opt-out attribute each of the common password managers
+			     reads (1Password, LastPass, Bitwarden, Dashlane). None of that is
+			     a guarantee: a tool that fills every text input would still fill
+			     this one. -->
+			<div aria-hidden="true" class="absolute -left-[9999px] top-0 w-px h-px overflow-hidden">
+				<label for="booking-extra">{fields.website.label}</label>
 				<input
 					type="text"
-					id="booking-website"
-					name="website"
+					id="booking-extra"
+					name="booking-extra"
 					tabindex="-1"
 					autocomplete="off"
+					data-1p-ignore
+					data-lpignore="true"
+					data-bwignore
+					data-form-type="other"
 					bind:value={form.website}
 				/>
 			</div>
 
 			{#if failure}
-				<!-- Focus moves here when a submit fails, so the notice is read out
-				     and the ways forward are the next things reached. -->
+				<!-- Focus moves here when a submit fails. As a named group it is read
+				     out once, title then text, and the ways forward are the next
+				     things reached. Not `role="alert"` as well: with the focus move
+				     that would be read twice. -->
 				<div
 					bind:this={failureNotice}
-					role="alert"
+					role="group"
+					aria-labelledby="booking-failure-title"
+					aria-describedby="booking-failure-body"
 					tabindex="-1"
-					class="rounded-2xl border border-[#a3271f] bg-[#fdf1ef] px-4 py-3 space-y-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a3271f]"
+					class="rounded-2xl border border-alert bg-alert-light px-4 py-3 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-alert"
 				>
-					<p class="text-sm font-bold text-[#a3271f]">{failure.title}</p>
-					<p class="text-sm text-charcoal leading-relaxed">{failure.body}</p>
+					<p id="booking-failure-title" class="text-sm font-bold text-alert">{failure.title}</p>
+					<p id="booking-failure-body" class="mt-1 text-sm text-charcoal leading-relaxed">
+						{failure.body}
+					</p>
 					{#if emailFallback}
-						<!-- Real links, so each is a 44px-tall target and the email link
-						     behaves as the visitor's browser expects: `target="_blank"`
-						     keeps this page (and the form) in place when a web mail
-						     handler takes the `mailto:` (Gmail in Chrome), where a plain
-						     link would replace this tab. Trade-offs: Chrome closes the
-						     new tab again when a desktop app takes the link; Firefox and
-						     Safari may leave an empty tab behind in that case, and
-						     Firefox ignores the target for a web mail handler and loads
-						     it in this tab (Mozilla bug 646552). -->
+						<!-- Real links, so the email link behaves as the visitor's browser
+						     expects: `target="_blank"` keeps this page (and the form) in
+						     place when a web mail handler takes the `mailto:` (Gmail in
+						     Chrome), where a plain link would replace this tab.
+						     Trade-offs: Chrome closes the new tab again when a desktop app
+						     takes the link; Firefox and Safari may leave an empty tab
+						     behind in that case, and Firefox ignores the target for a web
+						     mail handler and loads it in this tab (Mozilla bug 646552). -->
 						<div class="flex flex-wrap gap-x-5">
-							<a
-								href={emailFallback.url}
-								target="_blank"
-								rel="noopener"
-								class="min-h-11 inline-flex items-center text-sm font-semibold text-charcoal underline underline-offset-4 decoration-[#a3271f] rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a3271f]"
-							>
+							<a href={emailFallback.url} target="_blank" rel="noopener" class={failureLinkClass}>
 								{failureCopy.emailLabel}
 							</a>
 							<a
 								href={site.bookingUrl}
 								target="_blank"
 								rel="noopener noreferrer"
-								class="min-h-11 inline-flex items-center text-sm font-semibold text-charcoal underline underline-offset-4 decoration-[#a3271f] rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a3271f]"
+								class={failureLinkClass}
 							>
 								{failureCopy.bookingLabel}
 								<span class="sr-only">&nbsp;{bookingForm.newTabNote}</span>
@@ -496,7 +560,7 @@
 						</div>
 						<p class="text-xs text-charcoal/80 leading-relaxed">{failureCopy.emailNote}</p>
 						{#if emailFallback.truncated}
-							<p class="text-xs text-charcoal/80 leading-relaxed">
+							<p class="mt-1 text-xs text-charcoal/80 leading-relaxed">
 								{failureCopy.emailTruncatedNote}
 							</p>
 						{/if}
@@ -506,13 +570,15 @@
 
 			<!-- While sending, the button is `aria-disabled`, not `disabled`: a
 			     disabled button drops keyboard focus to the top of the page. The
-			     form state itself refuses the second submit. White on sage-dark is
+			     form state itself refuses the second submit, so Enter and Space on
+			     it do nothing then. White on sage-dark is
 			     5.0:1 in both states; the label changes, so the spinner (still
 			     under reduced motion) is decoration only. -->
 			<button
+				bind:this={submitButton}
 				type="submit"
 				aria-disabled={sending}
-				class="w-full py-4 rounded-full bg-sage-dark text-white font-semibold text-sm shadow-card transition-all inline-flex items-center justify-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-sage-deep {sending
+				class="w-full py-4 rounded-full bg-sage-dark text-white font-semibold text-base shadow-card transition-all inline-flex items-center justify-center gap-2.5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-sage-deep {sending
 					? 'cursor-progress'
 					: 'hover:bg-sage-deep'}"
 			>
@@ -541,7 +607,9 @@
 			</p>
 		</form>
 	{:else if form.receipt}
-		<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 sm:p-8 text-center space-y-4">
+		<div
+			class="relative flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-8 text-center space-y-4"
+		>
 			<div
 				class="w-16 h-16 rounded-full bg-sage-light text-sage-dark mx-auto flex items-center justify-center"
 			>
@@ -554,25 +622,33 @@
 					/>
 				</svg>
 			</div>
+			<!-- Focus lands here, and the sentences below are its description, so
+			     the whole outcome is read out and not the heading alone. -->
 			<h3
 				bind:this={sentHeading}
 				tabindex="-1"
-				class="font-serif text-3xl font-bold text-charcoal focus:outline-none"
+				aria-describedby={form.receipt.confirmation === 'sent'
+					? 'booking-sent-body booking-sent-note'
+					: 'booking-sent-body'}
+				class="font-serif text-3xl font-bold text-charcoal focus:outline-hidden"
 			>
 				{success.heading}
 			</h3>
-			<p class="text-sm text-charcoal/80 leading-relaxed max-w-md mx-auto">
+			<p id="booking-sent-body" class="text-sm text-charcoal/80 leading-relaxed max-w-md mx-auto">
 				{success.body.before}<strong class="font-semibold text-charcoal"
 					>{getProgram(form.receipt.programId).name}</strong
 				>{success.body.after}
 			</p>
-			<!-- Only when the copy was accepted for sending: never promise an email
-			     that is not on its way. -->
+			<!-- Only when the note was accepted for sending: never promise an email
+			     that is not on its way. Without it the screen is complete as it
+			     stands; the API leaving the note out is an ordinary outcome.
+			     `wrap-anywhere` breaks a long address only when it has to, where
+			     `break-all` split short ones mid-word. -->
 			{#if form.receipt.confirmation === 'sent'}
-				<p class="text-sm text-charcoal/80 leading-relaxed max-w-md mx-auto">
-					{success.copySent.before}<strong class="font-semibold text-charcoal break-all"
+				<p id="booking-sent-note" class="text-sm text-charcoal/80 leading-relaxed max-w-md mx-auto">
+					{success.noteSent.before}<strong class="font-semibold text-charcoal wrap-anywhere"
 						>{form.receipt.email}</strong
-					>{success.copySent.after}
+					>{success.noteSent.after}
 				</p>
 			{/if}
 			<p class="text-sm text-charcoal/80 bg-tide-light rounded-2xl px-4 py-3">
@@ -585,7 +661,7 @@
 			<div class="pt-1">
 				<button
 					type="button"
-					class="px-8 py-3 rounded-full bg-tide-light hover:bg-tide-soft text-charcoal font-semibold text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tide-dark"
+					class="px-8 py-3 rounded-full bg-tide-light hover:bg-tide-soft text-charcoal font-semibold text-sm transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-tide-dark"
 					onclick={closeDialog}
 				>
 					{success.returnLabel}

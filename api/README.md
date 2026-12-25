@@ -30,7 +30,7 @@ origin's error responses.
 ### What `POST /api/inquiry` does, in order
 
 1. Settings present, or `503 unavailable`.
-2. `content-type: application/json`, a body of at most 8 KiB, a JSON object;
+2. `content-type: application/json`, a body of at most 16 KiB, a JSON object;
    or `400 bad_request`.
 3. If there is an `Origin` header it is the site's (or its `www.` form), or
    `400 bad_request`.

@@ -1,4 +1,5 @@
 import {
+	INQUIRY_MAX_BODY_BYTES,
 	INQUIRY_MIN_ELAPSED_MS,
 	validateInquiryFields,
 	type InquiryField,
@@ -6,6 +7,7 @@ import {
 } from '#lib/inquiryContract.ts';
 import {
 	buildInquiryRequest,
+	inquiryBodyBytes,
 	submitInquiry,
 	type InquiryFieldErrors,
 	type InquiryValues,
@@ -56,6 +58,13 @@ export interface InquiryFormDeps {
 	programIds?: readonly string[];
 }
 
+/**
+ * A failed try shows "sending" for at least this long. A failure can come back
+ * at once (no connection, a refusal from the CDN), and a second try that fails
+ * as fast would redraw the same notice with nothing seeming to have happened.
+ */
+export const FAILURE_MIN_SENDING_MS = 500;
+
 /** Field order on screen, so "the first invalid field" means the top one. */
 const FIELD_ORDER: readonly InquiryField[] = ['programId', 'name', 'email', 'preferred', 'goals'];
 
@@ -94,9 +103,16 @@ export class InquiryForm {
 		return FIELD_ORDER.find((field) => this.errors[field] !== undefined) ?? null;
 	}
 
-	/** The dialog opened: the time-to-submit count starts again. */
+	/**
+	 * The dialog opened. The time-to-submit count starts again when the form
+	 * is empty. A form that still holds what was typed (closed and opened
+	 * again, perhaps after a failure) keeps its first opening time: restarting
+	 * it would make a prompt second try wait out the minimum for no reason.
+	 */
 	opened = (): void => {
-		this.#openedAt = this.#now();
+		const values = this.#values();
+		const empty = Object.values(values).every((value) => value === '');
+		if (empty && this.status !== 'sending') this.#openedAt = this.#now();
 	};
 
 	/**
@@ -140,14 +156,29 @@ export class InquiryForm {
 	/**
 	 * Validates and, if every field passes, sends. Resolves when the form has
 	 * settled: field errors set, or `status` at 'sent' or 'failed'. Never
-	 * rejects. A call made while a request is on its way does nothing.
+	 * rejects. A call made while a request is on its way does nothing, and
+	 * neither does one made while the "received" screen is up: there is no
+	 * form on screen to submit then.
 	 */
 	submit = async (programId: ProgramId): Promise<void> => {
-		if (this.status === 'sending') return;
+		if (this.status === 'sending' || this.status === 'sent') return;
 
 		// The exact values that would be sent are the ones validated.
 		const draft = buildInquiryRequest(programId, this.#values(), 0);
 		const errors = validateInquiryFields(draft, this.#programIds);
+		// The limits count characters and the API caps the body in bytes. A long
+		// note in a script that takes three bytes a character, or pasted text
+		// full of control characters, can pass the first and fail the second.
+		// The API would answer that with a plain refusal and every retry would
+		// fail the same way, so it is caught here and laid at the one field long
+		// enough to cause it.
+		if (
+			draft.goals !== undefined &&
+			errors.goals === undefined &&
+			inquiryBodyBytes(draft) > INQUIRY_MAX_BODY_BYTES
+		) {
+			errors.goals = 'too_long';
+		}
 		this.failure = null;
 		this.errors = errors;
 		if (Object.keys(errors).length > 0) {
@@ -156,20 +187,42 @@ export class InquiryForm {
 		}
 
 		this.status = 'sending';
+		const startedAt = this.#now();
 		let outcome: SubmitOutcome;
 		try {
 			// The API quietly drops anything submitted sooner than a person could
 			// type it. A person can still be that quick (a browser that fills the
 			// form in, or a second try straight after reopening), so the request
 			// is held until the minimum has truly passed and reports the real time.
-			let elapsed = this.#now() - this.#openedAt;
-			while (elapsed < INQUIRY_MIN_ELAPSED_MS) {
-				await this.#sleep(INQUIRY_MIN_ELAPSED_MS - elapsed);
-				elapsed = this.#now() - this.#openedAt;
+			//
+			// The hold cannot hang. The opening time is read once, so opening the
+			// dialog again mid-hold changes nothing. A clock that reads earlier
+			// than the opening counts as no time passed, so no single wait is
+			// longer than the minimum. And the waits stop once they add up to
+			// twice the minimum, whatever the clock says: by then that long has
+			// really gone by, so the minimum is what is reported.
+			const openedAt = this.#openedAt;
+			const sinceOpened = (): number => Math.max(0, this.#now() - openedAt);
+			let elapsed = sinceOpened();
+			let waited = 0;
+			while (elapsed < INQUIRY_MIN_ELAPSED_MS && waited < 2 * INQUIRY_MIN_ELAPSED_MS) {
+				const wait = Math.max(1, INQUIRY_MIN_ELAPSED_MS - elapsed);
+				await this.#sleep(wait);
+				waited += wait;
+				elapsed = sinceOpened();
 			}
-			outcome = await this.#send({ ...draft, elapsedMs: Math.round(elapsed) });
+			outcome = await this.#send({
+				...draft,
+				elapsedMs: Math.round(Math.max(elapsed, Math.min(waited, INQUIRY_MIN_ELAPSED_MS)))
+			});
 		} catch {
 			outcome = { kind: 'failed' };
+		}
+
+		if (outcome.kind !== 'sent' && outcome.kind !== 'invalid') {
+			// One wait, no loop: an odd clock can add half a second at most.
+			const shown = Math.max(0, this.#now() - startedAt);
+			if (shown < FAILURE_MIN_SENDING_MS) await this.#sleep(FAILURE_MIN_SENDING_MS - shown);
 		}
 
 		switch (outcome.kind) {

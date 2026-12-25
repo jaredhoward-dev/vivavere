@@ -489,10 +489,11 @@ interface BookingFailure {
 
 /**
  * Every string the inquiry form shows. The form posts to the site's own
- * inquiry API, which emails the request to the coach and a copy to the
- * visitor. A request is not a booking: the copy may say a request was
- * received, never that a spot is booked or confirmed, and it promises no
- * reply time.
+ * inquiry API, which emails the request to the coach and, when it can, a short
+ * note to the visitor saying it arrived. That note is not a copy of what they
+ * typed and may not be sent at all, so no string here promises it. A request
+ * is not a booking: the wording may say a request was received, never that a
+ * spot is booked or confirmed, and it promises no reply time.
  */
 export interface BookingFormCopy {
 	eyebrow: string;
@@ -503,9 +504,8 @@ export interface BookingFormCopy {
 	pickTime: { question: string; linkLabel: string };
 	/** Screen-reader text after a link that opens a new tab. */
 	newTabNote: string;
+	/** Explains the * beside a required field's label. */
 	requiredNote: string;
-	/** Screen-reader text beside the * of a required field. */
-	requiredLabel: string;
 	/** Shown in brackets after the label of an optional field. */
 	optionalLabel: string;
 	fields: {
@@ -514,13 +514,18 @@ export interface BookingFormCopy {
 		email: BookingField;
 		date: BookingField;
 		/**
-		 * `helper` is the line under the textarea. `counter` appears near the
-		 * length limit: <typed> `of` <limit> `after`.
+		 * `helper` sits between the label and the textarea, so it is read before
+		 * anything is typed. `counter` appears near the length limit: <typed>
+		 * `of` <limit> `after`, then `atLimit` once nothing more fits.
 		 */
-		goals: BookingField & { helper: string; counter: { of: string; after: string } };
+		goals: BookingField & {
+			helper: string;
+			counter: { of: string; after: string; atLimit: string };
+		};
 		/**
 		 * The field no person sees (it catches automated submissions). The label
-		 * is for someone who reaches it anyway.
+		 * is for someone who reaches it anyway, and names nothing a browser or
+		 * password manager would offer to fill in.
 		 */
 		website: { label: string };
 	};
@@ -539,6 +544,10 @@ export interface BookingFormCopy {
 	failure: {
 		rateLimited: BookingFailure;
 		offline: BookingFailure;
+		/**
+		 * Anything else, a timed-out request included: the request may have
+		 * arrived all the same, so this one does not say it was not sent.
+		 */
 		other: BookingFailure;
 		/** Link that opens the visitor's email app with the request written out. */
 		emailLabel: string;
@@ -552,10 +561,17 @@ export interface BookingFormCopy {
 	/** Shown in place of the form once a request has been accepted. */
 	success: {
 		heading: string;
-		/** `before` <program name> `after`. */
+		/**
+		 * `before` <program name> `after`. Says what happens next in the same
+		 * words as the email the visitor is sent (api/src/messages.ts).
+		 */
 		body: { before: string; after: string };
-		/** Only when the visitor's copy was sent: `before` <their address> `after`. */
-		copySent: { before: string; after: string };
+		/**
+		 * Only when the note to the visitor was accepted for sending: `before`
+		 * <their address> `after`. Left out otherwise, which is an ordinary
+		 * outcome and reads as one.
+		 */
+		noteSent: { before: string; after: string };
 		pickTime: { question: string; linkLabel: string };
 		returnLabel: string;
 	};
@@ -571,7 +587,6 @@ export const bookingForm = {
 	},
 	newTabNote: '(opens in a new tab)',
 	requiredNote: 'Fields marked * are required.',
-	requiredLabel: 'required',
 	optionalLabel: 'optional',
 	fields: {
 		program: { label: 'Selected Program / Service' },
@@ -583,13 +598,16 @@ export const bookingForm = {
 		},
 		goals: {
 			label: 'Your Goals',
-			placeholder:
-				'Tell me a bit about your eating habits, your routine, or what you’re hoping to change.',
+			placeholder: 'Tell me a bit about your routine and what you’re hoping to change.',
 			helper:
-				'Please leave out diagnoses, medications and medical history; email isn’t private enough for those.',
-			counter: { of: ' of ', after: ' characters used' }
+				'Everyday words are best, like “more energy” or “easier weekday meals”. Please leave out diagnoses, medications and medical history; email isn’t private enough for those.',
+			counter: {
+				of: ' of ',
+				after: ' characters used',
+				atLimit: '. That is as much as this box can hold.'
+			}
 		},
-		website: { label: 'Website (please leave this field empty)' }
+		website: { label: 'Please leave this field empty' }
 	},
 	errors: {
 		programId: {
@@ -625,36 +643,39 @@ export const bookingForm = {
 	retryLabel: 'Try Again',
 	submitNote: {
 		before:
-			'When you press the button, your request is sent to me by email and a copy goes to your address. ',
+			'When you press the button, your request is sent to me by email, and a short note normally goes to your address to say it arrived. ',
 		linkLabel: 'How I handle your details',
 		after: '.'
 	},
 	failure: {
 		rateLimited: {
 			title: 'Please try again later',
-			body: 'This form has had too many requests in a short time, so yours was not sent. What you typed is still here. Please try again later, or email me instead.'
+			body: 'This form has had too many requests in a short time, so yours was not sent. What you typed is still here.'
 		},
 		offline: {
 			title: 'You appear to be offline',
-			body: 'Your request was not sent. What you typed is still here. Please check your internet connection and try again.'
+			body: 'Your request was not sent. What you typed is still here. Please check your connection and try again.'
 		},
 		other: {
-			title: 'Your request did not go through',
-			body: 'Something went wrong and your request was not sent. What you typed is still here. Please try again, or email me instead.'
+			title: 'Something went wrong',
+			body: 'Your request may not have reached me. What you typed is still here, so please try again.'
 		},
 		emailLabel: 'Email me instead',
 		emailNote:
-			'“Email me instead” opens your own email app with your request written out. Press send there and it will reach me.',
+			'“Email me instead” opens your email app with your request already written. Press send there.',
 		emailTruncatedNote:
 			'Your note is too long to pass along in full that way, so the email will hold a shortened copy. You can finish it there before you press send.',
 		bookingLabel: 'Pick a time on my booking page'
 	},
 	success: {
 		heading: 'Request Received',
-		body: { before: 'Thank you. I have your request for ', after: '.' },
-		copySent: {
-			before: 'A copy is on its way to ',
-			after: '. If you don’t see it, please check your spam folder.'
+		body: {
+			before: 'Thank you. I have your request for ',
+			after: '. I will reply by email to talk through the next step with you.'
+		},
+		noteSent: {
+			before: 'A short email to say your request arrived should reach ',
+			after: '. If you don’t see it, please check your spam folder; I still have your request.'
 		},
 		pickTime: {
 			question: 'Want to pick a time now?',

@@ -7,7 +7,8 @@ import {
 	sha256Hex,
 	submitInquiry,
 	SUBMIT_TIMEOUT_MS,
-	type InquiryValues
+	type InquiryValues,
+	inquiryBodyBytes
 } from './inquirySubmit.ts';
 
 const request: InquiryRequest = {
@@ -320,5 +321,29 @@ describe('outcomeOf', () => {
 	it('never throws on a body that is not JSON', () => {
 		expect(outcomeOf(404, HTML_404)).toEqual({ kind: 'failed' });
 		expect(outcomeOf(200, '{"ok":true,"confirmation":"sent"')).toEqual({ kind: 'failed' });
+	});
+});
+
+describe('inquiryBodyBytes', () => {
+	const request: InquiryRequest = {
+		programId: 'intro',
+		name: 'Ada',
+		email: 'ada@example.com',
+		website: '',
+		elapsedMs: 5
+	};
+
+	it('counts the posted JSON in UTF-8 bytes, with the elapsed time at its longest', () => {
+		const longest = JSON.stringify({ ...request, elapsedMs: Number.MAX_SAFE_INTEGER });
+		expect(inquiryBodyBytes(request)).toBe(longest.length);
+		expect(inquiryBodyBytes({ ...request, elapsedMs: 123_456 })).toBe(longest.length);
+	});
+
+	it('counts three bytes for a character that takes three, and six for a control character', () => {
+		const base = inquiryBodyBytes({ ...request, goals: '' });
+		expect(inquiryBodyBytes({ ...request, goals: '漢' })).toBe(base + 3);
+		expect(inquiryBodyBytes({ ...request, goals: '\u0001' })).toBe(base + 6);
+		// An emoji is two code units and four bytes.
+		expect(inquiryBodyBytes({ ...request, goals: '😀' })).toBe(base + 4);
 	});
 });
