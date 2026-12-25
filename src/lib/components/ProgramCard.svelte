@@ -30,7 +30,7 @@
 <article
 	aria-labelledby={headingId}
 	class={[
-		'flex flex-col justify-between rounded-4xl p-7 transition-all duration-300 motion-safe:hover:-translate-y-1',
+		'flex flex-col justify-between w-full rounded-4xl p-7 transition-all duration-300 motion-safe:hover:-translate-y-1',
 		program.featured
 			? 'relative bg-linear-to-b from-sage-light/85 via-white to-tide-light/40 border-2 border-sage shadow-card'
 			: 'bg-white border border-sage-light shadow-soft'
@@ -47,17 +47,29 @@
 	{/if}
 
 	<div>
-		<div class={['flex items-center justify-between gap-2 mb-4', program.featured && 'pt-1']}>
+		<!-- Badge and note never break inside themselves; when both do not fit
+		     on one line the note drops below the badge as a whole. From lg the
+		     cards are four across and narrow, so both are set a size smaller: the
+		     longest pair then shares a line in the full-width (1280) container. -->
+		<div
+			class={[
+				'flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mb-4',
+				program.featured && 'pt-1'
+			]}
+		>
 			<span
 				class={[
-					'px-3 py-1 rounded-full text-xs font-semibold',
+					'px-3 lg:px-2.5 py-1 rounded-full text-xs lg:text-[11px] font-semibold whitespace-nowrap',
 					program.featured ? 'bg-white text-sage-dark border border-sage/20' : tone.badge
 				]}
 			>
 				{program.badge}
 			</span>
 			<span
-				class={['text-xs font-medium', program.featured ? 'text-sage-deep' : 'text-charcoal/70']}
+				class={[
+					'text-xs lg:text-[11px] font-medium whitespace-nowrap',
+					program.featured ? 'text-sage-deep' : 'text-charcoal/70'
+				]}
 			>
 				{program.meta}
 			</span>

@@ -31,7 +31,7 @@
 			<div
 				role="group"
 				aria-labelledby={headingId}
-				class="inline-flex flex-wrap justify-center gap-2 p-1.5 rounded-4xl sm:rounded-full bg-sage-light/80 border border-sage/15 mt-8"
+				class="flex flex-col w-full gap-1 p-1.5 rounded-3xl sm:inline-flex sm:flex-row sm:flex-wrap sm:w-auto sm:justify-center sm:gap-2 sm:rounded-full bg-sage-light/80 border border-sage/15 mt-8"
 			>
 				{#each programsSection.filters as filter (filter.id)}
 					{@const pressed = programFilter.active === filter.id}
@@ -41,7 +41,7 @@
 						aria-controls={gridId}
 						onclick={() => programFilter.select(filter.id)}
 						class={[
-							'px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-deep',
+							'w-full sm:w-auto px-5 py-3 sm:py-2 rounded-full text-xs sm:text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-deep',
 							pressed
 								? 'bg-sage-dark text-white shadow-xs'
 								: 'text-charcoal/75 hover:text-charcoal'
@@ -53,12 +53,14 @@
 			</div>
 		</div>
 
-		<div
-			id={gridId}
-			class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-6 items-stretch"
-		>
+		<!-- A wrapping flex row, not a grid, so a filtered set (one or three
+		     cards) is centred. The widths are the old grid's tracks: 1, 2 and 4
+		     across with the same 1.5rem gap. Cards on a row stretch to one height. -->
+		<div id={gridId} class="flex flex-wrap justify-center items-stretch gap-6">
 			{#each cards as program (program.id)}
-				<ProgramCard {program} />
+				<div class="flex w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(25%-1.125rem)]">
+					<ProgramCard {program} />
+				</div>
 			{/each}
 		</div>
 	</div>

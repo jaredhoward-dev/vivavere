@@ -11,7 +11,7 @@
 </svelte:head>
 
 <section class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-24 text-center">
-	<span class="text-xs font-bold uppercase tracking-[0.2em] text-tide-dark block mb-3">
+	<span class="text-xs font-bold uppercase tracking-[0.2em] text-tide-deep block mb-3">
 		Error {page.status}
 	</span>
 	<h1 class="font-serif text-4xl sm:text-5xl font-semibold text-charcoal mb-4">
@@ -19,7 +19,7 @@
 	</h1>
 	<p class="text-charcoal/70 text-base sm:text-lg leading-relaxed mb-8">
 		{notFound
-			? 'The page you were looking for isn’t here. Everything we offer is on the home page.'
+			? 'The page you were looking for isn’t here. Browse the programs on the home page.'
 			: (page.error?.message ?? 'Please try again in a moment.')}
 	</p>
 	<a

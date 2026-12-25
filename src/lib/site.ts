@@ -62,7 +62,7 @@ export interface NavLink {
 }
 
 export const nav: readonly NavLink[] = [
-	{ href: '#philosophy', label: 'Philosophy', mobileLabel: 'Our Philosophy' },
+	{ href: '#philosophy', label: 'Philosophy', mobileLabel: 'My Philosophy' },
 	{ href: '#services', label: 'Programs & Pricing', mobileLabel: 'Programs & Pricing' },
 	{ href: '#retreat', label: 'Wellness Retreat', mobileLabel: 'Sun-Up to Sun-Down Retreat' },
 	{ href: '#faq', label: 'FAQ', mobileLabel: 'Common Questions' }
@@ -117,9 +117,9 @@ export const programs: readonly Program[] = [
 		price: '$80',
 		priceNote: '/ one-time session',
 		summary:
-			'A focused, personalized 1-on-1 deep dive into your current habits, health history, and immediate wellness priorities.',
+			'A focused, personalized 1-on-1 deep dive into your current habits and goals, and your immediate wellness priorities.',
 		features: [
-			'Full nutritional & lifestyle intake review',
+			'Review of your eating habits and routine',
 			'Personalized health goal mapping',
 			'3 immediate, actionable nutrition shifts',
 			'Custom next-step program recommendation'
@@ -139,7 +139,7 @@ export const programs: readonly Program[] = [
 		price: '$39',
 		priceNote: '/ month',
 		summary:
-			'Ongoing inspiration, seasonal recipes, and uplifting community accountability to keep your healthy habits effortless year-round.',
+			'Ongoing inspiration, seasonal recipes, and uplifting community accountability to keep your healthy habits going year-round.',
 		features: [
 			'Monthly seasonal meal & recipe collections',
 			'Live monthly group Q&A & nutrition workshops',
@@ -161,10 +161,10 @@ export const programs: readonly Program[] = [
 		price: '$150',
 		priceNote: '/ month (3 mos)',
 		summary:
-			'A structured 3-month consultation program designed to rebuild your nutritional baseline, energy, and meal confidence.',
+			'A structured 3-month consultation program designed to build steadier eating habits and meal confidence.',
 		features: [
 			'Bi-weekly 1-on-1 nutrition consults (6 total)',
-			'Customized balanced plate & macro blueprint',
+			'A balanced-plate guide tailored to your routine',
 			'Grocery guides & simple meal-prep templates',
 			'Monthly progress & habit review'
 		],
@@ -183,11 +183,11 @@ export const programs: readonly Program[] = [
 		price: '$225',
 		priceNote: '/ month (3 mos)',
 		summary:
-			'Our signature high-touch 3-month coaching experience aligning nutrition, mindset, stress resilience, and daily rhythms.',
+			'My signature high-touch 3-month coaching experience aligning nutrition, mindset, stress resilience, and daily rhythms.',
 		features: [
 			'Weekly 1-on-1 private coaching calls (12 total)',
 			'Direct weekday messaging & meal feedback',
-			'Bespoke nutrition, sleep & stress protocols',
+			'Personalized nutrition, sleep & stress habits',
 			'Includes complimentary Nutrition Club access'
 		],
 		cta: 'Start Alignment Coaching',
@@ -206,11 +206,11 @@ export const programs: readonly Program[] = [
 		price: '$500',
 		priceNote: 'all-inclusive one-day retreat',
 		summary:
-			'Step away from the noise of daily life for a transformative, full-day sanctuary from sunrise to sunset.',
+			'Step away from the noise of daily life for a restorative, full-day sanctuary from sunrise to sunset.',
 		features: [
 			'Chef-prepared whole-food meals',
 			'Hands-on culinary & nutrition labs',
-			'Personal health goal blueprint',
+			'Personal goal-setting worksheet',
 			'Take-home wellness workbook'
 		],
 		cta: 'Reserve Your Retreat Spot — $500',
@@ -250,7 +250,7 @@ export type ProgramFilter = (typeof programsSection.filters)[number]['id'];
 /* ---------- Announcement bar ---------- */
 
 export const announcement = {
-	before: 'Now enrolling for our next ',
+	before: 'Now enrolling for my next ',
 	/** The underlined part; opens the inquiry form on `programId`. */
 	linkLabel: 'Sun-Up to Sun-Down Wellness Retreat ($500)',
 	after: ' — Limited to 14 guests.',
@@ -278,13 +278,13 @@ export const hero = {
 	headline: {
 		before: 'Nourish your body with ',
 		italic: 'clarity',
-		after: ', rhythm, and lasting balance.'
+		after: ', rhythm, and steady balance.'
 	},
-	body: 'Move beyond restrictive diets. Whether you are taking your first step with a single consultation, building daily structure through 3-month coaching, or immersing yourself in our full-day wellness retreat, we meet you right where you are.',
+	body: 'Move beyond restrictive diets. Whether you are taking your first step with a single consultation, building daily structure through 3-month coaching, or immersing yourself in my full-day wellness retreat, I meet you right where you are.',
 	primaryCta: { label: 'Explore All Programs', href: '#services' } as HeroAction,
 	secondaryCta: { label: 'Book Intro Consult — $80', programId: 'intro' } as HeroAction,
 	trustPillars: [
-		{ value: '100%', label: 'Personalized Protocols', tone: 'sage' },
+		{ value: 'Personal', label: 'Built Around Your Routine', tone: 'sage' },
 		{ value: '5 Pathways', label: 'From $39/mo to Retreats', tone: 'tide' },
 		{ value: 'Sustainable', label: 'No Crash Dieting', tone: 'sage' }
 	] as readonly { value: string; label: string; tone: Tone }[],
@@ -300,7 +300,7 @@ export const hero = {
 		},
 		{
 			number: '02',
-			title: '3-Month Transformation',
+			title: '3-Month Coaching Programs',
 			detail: 'Foundations ($150/mo) & Alignment ($225/mo)',
 			tone: 'tide',
 			action: { label: 'Compare', href: '#services' }
@@ -311,9 +311,9 @@ export const hero = {
 /* ---------- Philosophy ---------- */
 
 export const philosophy = {
-	eyebrow: 'Our Guiding Philosophy',
+	eyebrow: 'My Guiding Philosophy',
 	heading: 'Where grounded nutrition meets peaceful daily living.',
-	body: 'True wellness isn’t built in extremes. We combine practical nutritional guidance with calming accountability so healthy choices become second nature.'
+	body: 'True wellness isn’t built in extremes. I combine practical nutritional guidance with calming accountability so healthy choices become easier to keep.'
 } as const;
 
 export interface Pillar {
@@ -326,20 +326,20 @@ export interface Pillar {
 
 export const pillars: readonly Pillar[] = [
 	{
-		title: 'Bio-Individual Clarity',
-		body: 'Your schedule, preferences, and health goals are uniquely yours. We replace generic templates with practical nutrition frameworks tailored to your real life.',
+		title: 'Personal Clarity',
+		body: 'Your schedule, preferences, and health goals are uniquely yours. In place of generic templates, I build practical nutrition frameworks tailored to your real life.',
 		icon: 'book',
 		tone: 'sage'
 	},
 	{
 		title: 'Gentle Accountability',
-		body: 'Lasting change happens in supportive rhythms. From monthly community check-ins to weekly 1-on-1 coaching, you never have to navigate your health alone.',
+		body: 'Habits take root in supportive rhythms. From monthly community check-ins to weekly 1-on-1 coaching, you never have to navigate your health alone.',
 		icon: 'heart',
 		tone: 'tide'
 	},
 	{
 		title: 'Whole-Life Alignment',
-		body: 'Food is deeply connected to sleep, stress, movement, and mindset. Our programs and sun-up to sun-down retreat align every pillar of your daily wellbeing.',
+		body: 'Food is deeply connected to sleep, stress, movement, and mindset. My programs and sun-up to sun-down retreat align every pillar of your daily wellbeing.',
 		icon: 'sun',
 		tone: 'sage'
 	}
@@ -362,14 +362,14 @@ export interface TimelineEntry {
 export const retreat = {
 	programId: 'retreat',
 	narrative: [
-		'Step away from the noise of daily life for a transformative, full-day sanctuary from sunrise to sunset. Spend the day ',
+		'Step away from the noise of daily life for a restorative, full-day sanctuary from sunrise to sunset. Spend the day ',
 		{ strong: 'learning, implementing, and participating in hands-on workshops' },
 		' designed to align you with living a healthy, balanced life and achieving your personal health goals.'
 	] as RichText,
 	inclusions: [
 		{ label: 'Chef-prepared whole-food meals', tone: 'sage' },
 		{ label: 'Hands-on culinary & nutrition labs', tone: 'tide' },
-		{ label: 'Personal health goal blueprint', tone: 'tide' },
+		{ label: 'Personal goal-setting worksheet', tone: 'tide' },
 		{ label: 'Take-home wellness workbook', tone: 'sage' }
 	] as readonly { label: string; tone: Tone }[],
 	timelineHeading: 'Your Sun-Up to Sun-Down Rhythm',
@@ -385,13 +385,13 @@ export const retreat = {
 			time: '11:00 AM',
 			phase: 'Learn & Implement',
 			title: 'Interactive Nutrition Lab & Mindful Culinary Workshop',
-			body: 'Roll up your sleeves to prepare nutrient-dense, nourishing meals while mastering effortless meal architecture.',
+			body: 'Roll up your sleeves to prepare nutrient-dense, nourishing meals while learning simple meal planning.',
 			tone: 'sage'
 		},
 		{
 			time: '2:30 PM',
 			phase: 'Personal Alignment',
-			title: '90-Day Health Goal Mapping & Habit Architecture Workshop',
+			title: '90-Day Goal Mapping & Habit Workshop',
 			body: 'Guided journaling and 1-on-1 breakouts to translate your personal health goals into a realistic daily routine.',
 			tone: 'tide'
 		},
@@ -423,9 +423,9 @@ export const faqs: readonly Faq[] = [
 			'What is the difference between the Foundations ($150/mo) and Alignment ($225/mo) 3-month programs?',
 		answer: [
 			{ strong: 'Foundations ($150/month for 3 months)' },
-			' is our structured consult track featuring bi-weekly 1-on-1 consultations, personalized nutrition frameworks, and meal templates—ideal if you are self-motivated and want clear direction. ',
+			' is my structured consult track featuring bi-weekly 1-on-1 consultations, personalized nutrition frameworks, and meal templates—ideal if you are self-motivated and want clear direction. ',
 			{ strong: 'Alignment ($225/month for 3 months)' },
-			' is our comprehensive coaching partnership with ',
+			' is my comprehensive coaching partnership with ',
 			{ em: 'weekly' },
 			' 1-on-1 coaching calls, direct weekday messaging support, deeper mindset and stress-alignment work, plus full access to the Nutrition Club.'
 		]
@@ -434,13 +434,13 @@ export const faqs: readonly Faq[] = [
 		question:
 			'Can I start with the $80 Introductory Consult and apply it toward a 3-month program?',
 		answer: [
-			'Yes! Many clients start with the $80 Introductory Consult to experience our approach and map out their health goals. If you decide to enroll in either Foundations or Alignment within 14 days of your consult, we happily credit your $80 toward your first month.'
+			'Yes. You can start with the $80 Introductory Consult to experience my approach and map out your goals. If you decide to enroll in either Foundations or Alignment within 14 days of your consult, I happily credit your $80 toward your first month.'
 		]
 	},
 	{
 		question: 'What happens inside the $39/month Nutrition Club?',
 		answer: [
-			'The Nutrition Club is our welcoming monthly membership for ongoing education and inspiration. Every month you receive seasonal nourishing recipe guides, shopping lists, a live group Q&A workshop, and gentle habit challenges—with zero long-term commitment.'
+			'The Nutrition Club is my welcoming monthly membership for ongoing education and inspiration. Every month you receive seasonal nourishing recipe guides, shopping lists, a live group Q&A workshop, and gentle habit challenges—with zero long-term commitment.'
 		]
 	},
 	{
@@ -469,27 +469,136 @@ export const footer = {
 
 /* ---------- Inquiry form (booking modal) ---------- */
 
+/** A text input in the inquiry form. */
+interface BookingField {
+	label: string;
+	placeholder: string;
+}
+
+/**
+ * Every string the inquiry form shows. The site is static, so the form only
+ * opens the visitor's own email app; the copy must never say a request was
+ * received or a booking confirmed.
+ */
+export interface BookingFormCopy {
+	eyebrow: string;
+	heading: string;
+	/** Accessible name of the close button. */
+	closeLabel: string;
+	/** The note above the fields that links to the booking page. */
+	pickTime: { question: string; linkLabel: string };
+	/** Screen-reader text after a link that opens a new tab. */
+	newTabNote: string;
+	requiredNote: string;
+	/** Screen-reader text beside the * of a required field. */
+	requiredLabel: string;
+	/** Shown in brackets after the label of an optional field. */
+	optionalLabel: string;
+	fields: {
+		program: { label: string };
+		/** `blankError` is the validation message for a name of only spaces. */
+		name: BookingField & { blankError: string };
+		email: BookingField;
+		date: BookingField;
+		/** `helper` is the line under the textarea. */
+		goals: BookingField & { helper: string };
+	};
+	submitLabel: string;
+	submitNote: string;
+	/** Shown after submit, once the email app has been handed the request. */
+	confirmation: {
+		heading: string;
+		body: string;
+		/** Extra sentence, shown only when the note was cut to fit the email link. */
+		truncatedNote: string;
+		/** `before` <email link> `between` <booking link> `after`. */
+		fallback: { before: string; between: string; linkLabel: string; after: string };
+		returnLabel: string;
+		editLabel: string;
+	};
+}
+
 export const bookingForm = {
-	eyebrow: 'Reserve Your Spot',
+	eyebrow: 'Request a Spot',
 	heading: 'Begin Your Wellness Journey',
-	closeLabel: 'Close modal',
+	closeLabel: 'Close',
+	pickTime: {
+		question: 'Prefer to pick a time now?',
+		linkLabel: 'Open my booking page'
+	},
+	newTabNote: '(opens in a new tab)',
+	requiredNote: 'Fields marked * are required.',
+	requiredLabel: 'required',
+	optionalLabel: 'optional',
 	fields: {
 		program: { label: 'Selected Program / Service' },
-		name: { label: 'Full Name', placeholder: 'Maya Lin' },
-		email: { label: 'Email Address', placeholder: 'maya@example.com' },
+		name: {
+			label: 'Full Name',
+			placeholder: 'Your name',
+			blankError: 'Please enter your name.'
+		},
+		email: { label: 'Email Address', placeholder: 'you@example.com' },
 		date: {
 			label: 'Preferred Start Date or Session Window',
-			placeholder: 'e.g., Next Tuesday morning, or Upcoming Retreat'
+			placeholder: 'e.g., Next Tuesday morning'
 		},
 		goals: {
-			label: 'Your Primary Health & Balance Goals',
+			label: 'Your Goals',
 			placeholder:
-				'Tell us a bit about your energy, nutrition habits, or what you’re hoping to achieve...'
+				'Tell me a bit about your eating habits, your routine, or what you’re hoping to change.',
+			helper:
+				'Please leave out diagnoses, medications and medical history; email isn’t private enough for those.'
 		}
 	},
-	submitLabel: 'Request Booking & Confirmation',
+	submitLabel: 'Open My Email App to Send',
+	submitNote:
+		'This form opens your own email app with your request written out. Nothing is sent until you press send there, and this site stores nothing you type here.',
 	confirmation: {
-		heading: 'We’ve Received Your Request',
-		returnLabel: 'Return to Viva Vere'
+		heading: 'One More Step: Press Send',
+		body: 'Your email app should have opened with your request ready to go. It has not been sent yet: press send in your email app and it will reach me.',
+		truncatedNote:
+			'Your note was too long to pass along in full, so I shortened it. You can finish it in the email before you press send.',
+		fallback: {
+			before: 'If no email app opened, write to me at ',
+			between: ' or ',
+			linkLabel: 'pick a time on my booking page',
+			after: '.'
+		},
+		returnLabel: 'Return to Viva Vere',
+		editLabel: 'Back to the form'
 	}
-} as const;
+} as const satisfies BookingFormCopy;
+
+/* ---------- Legal pages ---------- */
+
+/** Head and heading copy of one legal page. */
+interface LegalPageCopy {
+	/** Page heading, also used in the browser title. */
+	title: string;
+	/** Meta description. */
+	description: string;
+}
+
+/**
+ * Titles, meta descriptions and the shared "last updated" date of the legal
+ * pages. Their body text lives in the pages themselves (src/routes).
+ */
+export const legal = {
+	/** Date shown to the reader. Change it whenever either page's text changes. */
+	updated: 'December 25, 2026',
+	/** The same date as YYYY-MM-DD, for the <time> element. */
+	updatedIso: '2026-12-25',
+	privacy: {
+		title: 'Privacy',
+		description: `What the ${site.name} website does and does not collect: no cookies, no analytics and no trackers. Anything you share reaches me only by email you choose to send.`
+	},
+	disclaimer: {
+		title: 'Disclaimer',
+		description: `${site.name} offers nutrition coaching: education and support, not medical advice, diagnosis or treatment. I am a nutrition coach, not a registered dietitian or physician.`
+	}
+} as const satisfies {
+	updated: string;
+	updatedIso: string;
+	privacy: LegalPageCopy;
+	disclaimer: LegalPageCopy;
+};

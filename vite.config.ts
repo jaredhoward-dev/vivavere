@@ -15,11 +15,11 @@ export default defineConfig({
 			// 404.html is the page CloudFront serves for a missing path
 			// (infra/site.tf maps S3's 403/404 to it); it renders +error.svelte.
 			adapter: adapter({ fallback: '404.html' }),
-			// Apex domain (vivavere.com) → base stays ''. BASE_PATH is only
-			// wired up so a subpath deploy is possible without editing this file.
-			paths: {
-				base: (process.env.BASE_PATH || '') as '' | `/${string}`
-			},
+			// Each page carries a <meta> policy allowing only its own inline
+			// bootstrap script, by hash. The CloudFront header (infra/site.tf) is the
+			// outer bound; browsers enforce both. Only script-src belongs here: a
+			// style directive would make Kit hash styles and block style attributes.
+			csp: { mode: 'hash', directives: { 'script-src': ['self'] } },
 			prerender: {
 				// '*' crawls every linked page; the sitemap endpoint is unlinked,
 				// so name it explicitly.

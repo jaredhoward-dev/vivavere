@@ -21,7 +21,9 @@
 <footer class="bg-sage-deep text-white/90 pt-16 pb-12">
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 		<div class="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-white/15">
-			<div class="md:col-span-5">
+			<!-- Three even columns at md; the wider brand column only from lg, where
+			     3/12 is wide enough for the email and the hours on one line each. -->
+			<div class="md:col-span-4 lg:col-span-5">
 				<div class="flex items-center gap-3 mb-4">
 					<span class="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center">
 						<Emblem class="w-5 h-5" tone="light" />
@@ -56,11 +58,11 @@
 				</ul>
 			</div>
 
-			<div class="md:col-span-3">
+			<div class="md:col-span-4 lg:col-span-3">
 				<h2 class="font-serif text-lg font-semibold text-white mb-4">{footer.connectHeading}</h2>
 				<ul class="space-y-2.5 text-sm text-white/75">
 					<li>
-						<a href="mailto:{site.email}" class={['break-words', textLink]}>{site.email}</a>
+						<a href="mailto:{site.email}" class={['break-words sm:whitespace-nowrap', textLink]}>{site.email}</a>
 					</li>
 					<li>{site.location}</li>
 					<li>{site.hours}</li>

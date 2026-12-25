@@ -52,7 +52,11 @@ describe('filterPrograms and countPrograms', () => {
 	it('counts the retreat with its category', () => {
 		expect(countPrograms('coaching')).toBe(3);
 		expect(countPrograms('community')).toBe(2);
-		expect(countPrograms('coaching') + countPrograms('community')).toBe(countPrograms('all'));
+		expect(countPrograms('all')).toBe(5);
+		// The retreat is a community program, and it is counted.
+		expect(programs.find((program) => program.id === retreat.programId)?.category).toBe('community');
+		expect(countPrograms('community')).toBe(gridPrograms('community').length + 1);
+		expect(countPrograms('coaching')).toBe(gridPrograms('coaching').length);
 	});
 
 	it('follows the list it is given', () => {
@@ -80,11 +84,31 @@ describe('filterLabel', () => {
 	});
 
 	it('gives every tab in site.ts a label that agrees with the data', () => {
+		// Counted here with a plain filter, not with the functions under test.
+		const expected = {
+			all: programs.length,
+			coaching: programs.filter((program) => program.category === 'coaching').length,
+			community: programs.filter((program) => program.category === 'community').length
+		};
+		expect(expected.all).toBe(expected.coaching + expected.community);
+		expect(programsSection.filters.map((filter) => filter.id).sort()).toEqual(
+			Object.keys(expected).sort()
+		);
+
 		for (const { id, label } of programsSection.filters) {
+			expect(countPrograms(id)).toBe(expected[id]);
 			const shown = filterLabel(label, countPrograms(id));
-			const written = /\((\d+)\)$/.exec(shown);
-			if (written) expect(Number(written[1])).toBe(countPrograms(id));
-			expect(shown.length).toBeGreaterThan(0);
+			const name = label.replace(/\s*\(\d+\)\s*$/, '');
+			expect(name.length).toBeGreaterThan(0);
+			// A label written with a count shows the real one; any other is untouched.
+			expect(shown).toBe(name === label ? label : `${name} (${expected[id]})`);
 		}
+	});
+
+	it('corrects a stale count written on a tab', () => {
+		const stale = programs.length + 3;
+		expect(filterLabel(`Everything (${stale})`, countPrograms('all'))).toBe(
+			`Everything (${programs.length})`
+		);
 	});
 });

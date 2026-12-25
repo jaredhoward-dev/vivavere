@@ -28,6 +28,14 @@
 		booking.open(headerCta.programId);
 	}
 
+	// The dialog returns focus to whatever had it when it opened. The menu's own
+	// button is hidden with the menu, so hand focus to the toggle first.
+	function bookFromMenu(): void {
+		closeMenu();
+		menuButton?.focus();
+		booking.open(headerCta.programId);
+	}
+
 	const focusRing =
 		'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage-deep';
 </script>
@@ -50,7 +58,7 @@
 						class="font-serif text-2xl font-bold tracking-tight text-charcoal block leading-none"
 						>{site.name}</span
 					>
-					<span class="text-[11px] uppercase tracking-[0.2em] text-sage-dark font-semibold"
+					<span class="text-[11px] uppercase tracking-[0.2em] text-sage-dark font-semibold whitespace-nowrap"
 						>{site.descriptor}</span
 					>
 				</span>
@@ -58,7 +66,7 @@
 
 			<nav
 				aria-label="Primary"
-				class="hidden md:flex items-center space-x-8 text-sm font-medium text-charcoal/80"
+				class="hidden lg:flex items-center space-x-8 text-sm font-medium text-charcoal/80"
 			>
 				{#each nav as link (link.href)}
 					<a
@@ -88,7 +96,7 @@
 					aria-controls={menuId}
 					onclick={() => (menuOpen = !menuOpen)}
 					class={[
-						'md:hidden p-2.5 rounded-xl bg-sage-light/70 text-charcoal hover:bg-sage-light transition-colors',
+						'lg:hidden p-2.5 rounded-xl bg-sage-light/70 text-charcoal hover:bg-sage-light transition-colors',
 						focusRing
 					]}
 				>
@@ -121,12 +129,15 @@
 		</div>
 	</div>
 
-	<!-- Always in the DOM so `aria-controls` has a target; hidden when closed. -->
+	<!-- Always in the DOM so `aria-controls` has a target; hidden when closed.
+	     Capped to the viewport and scrollable, so a short screen (a phone on its
+	     side) can still reach the last item: 5rem is the header row, the other
+	     4rem leaves room for the announcement bar above it at the top of the page. -->
 	<nav
 		id={menuId}
 		aria-label="Mobile"
 		class={[
-			'md:hidden bg-alabaster border-b border-sage-light px-4 pt-2 pb-6 space-y-2 shadow-lg',
+			'lg:hidden bg-alabaster border-b border-sage-light px-4 pt-2 pb-6 space-y-2 shadow-lg max-h-[calc(100dvh-9rem)] overflow-y-auto overscroll-contain',
 			!menuOpen && 'hidden'
 		]}
 	>
@@ -143,7 +154,7 @@
 		<div class="pt-2 px-2">
 			<button
 				type="button"
-				onclick={book}
+				onclick={bookFromMenu}
 				class={[
 					'w-full py-3.5 rounded-full text-sm font-semibold text-white bg-sage-dark hover:bg-sage-deep transition-colors',
 					focusRing

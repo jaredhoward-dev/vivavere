@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { tick } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { booking } from '#lib/booking.svelte.ts';
 	import { programFilter } from '#lib/programFilter.svelte.ts';
 	import { isRetreatVisible } from '#lib/programs.ts';
@@ -12,11 +14,36 @@
 	// a target.
 	const visible = $derived(isRetreatVisible(programFilter.active));
 
+	const hash = `#${sectionIds.retreat}`;
+
 	// A link to #retreat while the card is filtered out would land on nothing:
-	// show everything again.
-	function showWhenLinkedTo(): void {
-		if (location.hash === `#${sectionIds.retreat}` && !visible) programFilter.select('all');
+	// show everything again. The grid above grows back with it, so the scroll
+	// the browser or the router already did is redone once the DOM has settled.
+	async function reveal(): Promise<void> {
+		if (visible) return;
+		programFilter.reset();
+		await tick();
+		document.getElementById(sectionIds.retreat)?.scrollIntoView();
 	}
+
+	function revealForHash(): void {
+		if (location.hash === hash) void reveal();
+	}
+
+	// Every way of arriving at #retreat:
+	// - a click on any link to it, which also covers the case where the hash is
+	//   already #retreat (no hashchange, no navigation);
+	// - a page load or a client navigation that ends on it (from /privacy/, say);
+	// - the hash changing by other means (back and forward, an edited URL).
+	function onDocumentClick(event: MouseEvent): void {
+		if (!(event.target instanceof Element)) return;
+		// Opening it in a new tab or window leaves this page alone.
+		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+		const href = event.target.closest('a[href]')?.getAttribute('href');
+		if (href?.endsWith(hash)) void reveal();
+	}
+
+	afterNavigate(revealForHash);
 
 	// tide-deep (#3d6890) is tide-dark mixed 25% toward charcoal: tide-dark itself is
 	// 4.3-4.5:1 at these small sizes (see ProgramCard.svelte).
@@ -34,9 +61,10 @@
 	};
 </script>
 
-<svelte:window onhashchange={showWhenLinkedTo} />
+<svelte:window onhashchange={revealForHash} />
+<svelte:document onclick={onDocumentClick} />
 
-<section id={sectionIds.retreat} aria-labelledby={headingId} class="pb-24 scroll-mt-24">
+<section id={sectionIds.retreat} aria-labelledby={headingId} class="pb-24 scroll-mt-6">
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 		<div
 			hidden={!visible}

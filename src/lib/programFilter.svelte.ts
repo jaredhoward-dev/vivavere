@@ -5,12 +5,18 @@ import type { ProgramFilter } from '#lib/site.ts';
 // its card when the active tab leaves the retreat out. What each tab shows is
 // decided in programs.ts.
 //
-// `select` is an arrow property so it keeps `this` when passed to a handler.
+// `select` and `reset` are arrow properties so they keep `this` when passed
+// to a handler.
 class ProgramFilterState {
 	active = $state<ProgramFilter>('all');
 
 	select = (filter: ProgramFilter): void => {
 		this.active = filter;
+	};
+
+	/** Back to every program: a link to a filtered-out section calls this. */
+	reset = (): void => {
+		this.active = 'all';
 	};
 }
 

@@ -1,11 +1,9 @@
 <script lang="ts">
 	import LegalPage from '#lib/components/LegalPage.svelte';
-	import { site } from '#lib/site.ts';
+	import { legal, site } from '#lib/site.ts';
 
-	const title = 'Privacy';
-	const description = `What the ${site.name} website does and does not collect: no cookies, no analytics and no trackers. Anything you share reaches me only by email you choose to send.`;
-	const updated = 'December 25, 2026';
-	const updatedIso = '2026-12-25';
+	const { title, description } = legal.privacy;
+	const { updated, updatedIso } = legal;
 </script>
 
 <LegalPage {title} {description} {updated} {updatedIso}>
@@ -15,7 +13,10 @@
 	</p>
 
 	<h2>What this website collects</h2>
-	<p>By itself, this website collects nothing about you.</p>
+	<p>
+		This website collects nothing about you beyond the standard request information my hosting
+		provider needs to deliver pages, described below.
+	</p>
 	<ul>
 		<li>It sets no cookies.</li>
 		<li>It has no analytics, advertising or tracking scripts.</li>
@@ -48,6 +49,10 @@
 		handled by an email hosting provider, which stores those messages on my behalf.
 	</p>
 	<p>
+		Ordinary email is not encrypted end to end, so please do not send sensitive medical details
+		by email.
+	</p>
+	<p>
 		{site.name} is a nutrition coaching business, not a healthcare provider. Please do not email
 		me medical records.
 	</p>
@@ -61,14 +66,22 @@
 
 	<h2>How I use what you send me</h2>
 	<p>
-		I use the information you email me to reply to you and to provide coaching if we work
-		together. I do not sell your information.
+		I use the information you email me to reply to you and, if you become a client, to coach
+		you. I do not sell your information or share it for advertising.
+	</p>
+
+	<h2>If you become a client</h2>
+	<p>
+		To coach you, I keep what you share with me: your contact details, your goals, notes from
+		sessions, and records of payment. I keep it for as long as I am coaching you and for a
+		reasonable period afterwards for my records, and then I delete it. Only I have access to it.
+		You can ask me at any time what I hold about you, or ask me to delete it.
 	</p>
 
 	<h2>Seeing or deleting your information</h2>
 	<p>
 		You can ask me what information I hold about you, or ask me to delete it, by writing to
-		<a href="mailto:{site.email}">{site.email}</a>.
+		<a href="mailto:{site.email}">{site.email}</a>. I will reply as soon as I reasonably can.
 	</p>
 
 	<h2>Children</h2>

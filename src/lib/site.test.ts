@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as siteModule from './site.ts';
-import { getProgram, nav, programs, sectionIds, site, type ProgramId } from './site.ts';
+import {
+	bookingForm,
+	getProgram,
+	nav,
+	programs,
+	sectionIds,
+	site,
+	type ProgramId
+} from './site.ts';
 
 /** Every string reachable from a value: array items, object values, nested. */
 function collectStrings(value: unknown, out: string[] = []): string[] {
@@ -71,7 +79,7 @@ describe('site', () => {
 		expect(site.bookingUrl).toBe('https://linktr.ee/koanutritioncoaching');
 		const addresses = allStrings.join('\n').match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? [];
 		// The form's placeholder is a reserved example.com address, not a real one.
-		expect(new Set(addresses)).toEqual(new Set(['contact@vivavere.com', 'maya@example.com']));
+		expect(new Set(addresses)).toEqual(new Set(['contact@vivavere.com', 'you@example.com']));
 	});
 
 	it('lists every route with a leading and trailing slash', () => {
@@ -101,8 +109,76 @@ describe('copy', () => {
 		'metabolism',
 		'anti-inflammatory',
 		'nervous-system',
-		'blood-sugar'
+		'blood-sugar',
+		'protocol',
+		'health history'
 	])('makes no clinical or scientific claim: "%s"', (term) => {
 		for (const s of allStrings) expect(s.toLowerCase()).not.toContain(term);
+	});
+
+	// Coaching builds habits; the copy may not promise an outcome, call a habit
+	// easy, or cite other clients.
+	it.each([
+		'transformation',
+		'transformative',
+		'blueprint',
+		'bio-individual',
+		'many clients',
+		'effortless',
+		'second nature'
+	])('makes no outcome or ease promise: "%s"', (term) => {
+		for (const s of allStrings) expect(s.toLowerCase()).not.toContain(term);
+	});
+
+	it('still names the 3-month programs, so the bans above have copy to check', () => {
+		expect(allStrings.some((s) => s.includes('3-Month Coaching Programs'))).toBe(true);
+	});
+});
+
+// One coach runs the business, so the whole site speaks as "I", never "we".
+describe('voice', () => {
+	const plural = /\b(?:we|our|ours|us|ourselves)\b|\bwe['’](?:ve|re|ll|d)\b/i;
+
+	it('the pattern catches the plural and leaves look-alike words alone', () => {
+		for (const s of ['We meet you', 'our retreat', 'Tell us more', 'We’ve Received', "we're here"]) {
+			expect(s, s).toMatch(plural);
+		}
+		for (const s of ['focus on your house', 'various courses', 'a bonus hour', 'Weekly welcome']) {
+			expect(s, s).not.toMatch(plural);
+		}
+	});
+
+	it('uses the first person singular in every string', () => {
+		for (const s of allStrings) expect(s, s).not.toMatch(plural);
+	});
+
+	it('does speak as "I" and "my"', () => {
+		expect(allStrings.some((s) => /\bI\b/.test(s))).toBe(true);
+		expect(allStrings.some((s) => /\bmy\b/i.test(s))).toBe(true);
+	});
+});
+
+describe('inquiry form copy', () => {
+	const formStrings = collectStrings(bookingForm);
+
+	it('never says a request was received or a booking confirmed', () => {
+		// The form only opens the visitor's own email app; nothing reaches the
+		// coach until they press send there.
+		for (const s of formStrings) {
+			expect(s, s).not.toMatch(/received|confirmed|confirmation|booked/i);
+		}
+		expect(bookingForm.confirmation.body).toContain('has not been sent yet');
+	});
+
+	it('asks visitors to keep medical details out of the goals field', () => {
+		expect(bookingForm.fields.goals.label).toBe('Your Goals');
+		expect(bookingForm.fields.goals.helper).toContain(
+			'leave out diagnoses, medications and medical history'
+		);
+	});
+
+	it('uses neutral placeholders, not a named person', () => {
+		expect(bookingForm.fields.name.placeholder).toBe('Your name');
+		expect(bookingForm.fields.email.placeholder).toBe('you@example.com');
 	});
 });

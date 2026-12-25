@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { site } from '#lib/site.ts';
+import { legal, site } from '#lib/site.ts';
 
 // The legal pages go in front of the public as written, so their source may
 // not carry drafting leftovers or claims the site cannot back. This reads the
@@ -41,9 +41,12 @@ describe('legal pages', () => {
 
 	for (const [name, source] of Object.entries(pages)) {
 		it(`${name}: shows the last-updated date and sets its own head`, () => {
-			expect(source).toContain("const updated = 'December 25, 2026'");
-			expect(source).toContain("const updatedIso = '2026-12-25'");
+			// The date and head copy live in site.ts (`legal`); the page only passes
+			// them on, and never hard-codes a date of its own.
+			expect(source).toContain(`const { title, description } = legal.${name};`);
+			expect(source).toContain('const { updated, updatedIso } = legal;');
 			expect(source).toMatch(/<LegalPage \{title\} \{description\} \{updated\} \{updatedIso\}>/);
+			expect(source).not.toMatch(/\b20\d\d\b/);
 		});
 
 		it(`${name}: takes the contact address from site.ts, never hard-coded`, () => {
@@ -53,10 +56,43 @@ describe('legal pages', () => {
 
 		it(`${name}: speaks in the first person singular`, () => {
 			const prose = source.slice(source.indexOf('<LegalPage'));
-			// "we" is allowed: it only ever means the reader and me together.
-			expect(prose).not.toMatch(/\b(our|ours|us)\b/i);
+			expect(prose).not.toMatch(/\b(we|our|ours|us)\b/i);
+			expect(prose).toMatch(/\bI\b/);
 		});
 	}
+
+	it('site.ts carries the last-updated date, the same day in both forms', () => {
+		expect(legal.updated).toBe('December 25, 2026');
+		expect(legal.updatedIso).toBe('2026-12-25');
+		const shown = new Date(`${legal.updatedIso}T00:00:00Z`).toLocaleDateString('en-US', {
+			year: 'numeric',
+			month: 'long',
+			day: 'numeric',
+			timeZone: 'UTC'
+		});
+		expect(legal.updated).toBe(shown);
+	});
+
+	it('site.ts carries each page’s title and meta description', () => {
+		expect(legal.privacy.title).toBe('Privacy');
+		expect(legal.disclaimer.title).toBe('Disclaimer');
+		expect(legal.privacy.description).toContain('no cookies');
+		expect(legal.disclaimer.description).toContain('not medical advice, diagnosis or treatment');
+		for (const page of [legal.privacy, legal.disclaimer]) {
+			expect(page.description).toContain(site.name);
+			expect(page.description).not.toMatch(/\b(we|our|ours|us)\b/i);
+			for (const [what, pattern] of banned) {
+				expect(page.description, what).not.toMatch(pattern);
+			}
+		}
+	});
+
+	it('neither page uses waiver or release wording, or promises a deadline', () => {
+		for (const source of Object.values(pages)) {
+			expect(source).not.toMatch(/waive|release|liabilit|indemnif|hold harmless|assume the risk/i);
+			expect(source).not.toMatch(/within \d+|\d+ (business )?days/i);
+		}
+	});
 
 	it('the shell sets the title, description and visible date', () => {
 		expect(shell).toContain('<title>{title} | {site.name}</title>');
@@ -73,9 +109,15 @@ describe('legal pages', () => {
 			'IP address',
 			'opens your own email app',
 			'Linktree',
-			'I do not sell your information',
+			'I do not sell your information or share it for advertising',
 			'not a healthcare provider',
-			'do not email me medical records'
+			'do not email me medical records',
+			'beyond the standard request information my hosting provider needs to deliver pages',
+			'If you become a client',
+			'records of payment',
+			'Only I have access',
+			'not encrypted end to end',
+			'I will reply as soon as I reasonably can'
 		]) {
 			expect(text, phrase).toContain(phrase);
 		}
@@ -89,7 +131,11 @@ describe('legal pages', () => {
 			'not a physician',
 			'talk to your doctor',
 			'do not guarantee any result',
-			'emergency services'
+			'emergency services',
+			'does not create a doctor–patient or dietitian–client relationship',
+			'allergies or dietary restrictions',
+			'your doctor or pharmacist',
+			'at your own pace'
 		]) {
 			expect(text, phrase).toContain(phrase);
 		}
