@@ -282,7 +282,7 @@ export const hero = {
 	},
 	body: 'Move beyond restrictive diets. Whether you are taking your first step with a single consultation, building daily structure through 3-month coaching, or immersing yourself in my full-day wellness retreat, I meet you right where you are.',
 	primaryCta: { label: 'Explore All Programs', href: '#services' } as HeroAction,
-	secondaryCta: { label: 'Book Intro Consult', suffix: '$0', programId: 'intro' } as HeroAction,
+	secondaryCta: { label: 'Book Intro Consult', suffix: 'Free', programId: 'intro' } as HeroAction,
 	trustPillars: [
 		{ value: 'Personal', label: 'Built Around Your Routine', tone: 'sage' },
 		{ value: '5 Pathways', label: 'From $39/mo to Retreats', tone: 'tide' },
