@@ -77,6 +77,11 @@ describe('legal pages', () => {
 		expect(legal.privacy.title).toBe('Privacy');
 		expect(legal.disclaimer.title).toBe('Disclaimer');
 		expect(legal.privacy.description).toContain('no cookies');
+		// The form now sends through the site, so the description may not say
+		// that email the visitor chooses to send is the only way anything arrives.
+		expect(legal.privacy.description).toContain('The booking form sends your request to me by email');
+		expect(legal.privacy.description).toContain('keeps no database of requests');
+		expect(legal.privacy.description).not.toMatch(/only by email you choose to send/i);
 		expect(legal.disclaimer.description).toContain('not medical advice, diagnosis or treatment');
 		for (const page of [legal.privacy, legal.disclaimer]) {
 			expect(page.description).toContain(site.name);
@@ -107,7 +112,6 @@ describe('legal pages', () => {
 			'Amazon Web Services',
 			'CloudFront',
 			'IP address',
-			'opens your own email app',
 			'Linktree',
 			'I do not sell your information or share it for advertising',
 			'not a healthcare provider',
@@ -121,6 +125,62 @@ describe('legal pages', () => {
 		]) {
 			expect(text, phrase).toContain(phrase);
 		}
+	});
+
+	it('privacy: describes the booking form as it works now', () => {
+		const text = pages.privacy.replace(/\s+/g, ' ');
+		for (const phrase of [
+			// What the form sends, and where it goes.
+			'when you submit the booking form',
+			'the program you chose',
+			'your name',
+			'your email address',
+			'your preferred start date or session time',
+			'what you wrote about your goals',
+			'in the United States',
+			'a confirmation to the email address you gave',
+			'does not repeat what you wrote',
+			'keeps no database of booking requests',
+			'an email in my mailbox',
+			// Spam protection, including the counters derived from the IP address.
+			'a hidden field that people never see',
+			'how quickly the form was filled in',
+			'a short-lived counter',
+			'one-way code made from your IP address',
+			'does not save the IP address itself',
+			'expires after about a day',
+			'no CAPTCHA and no outside anti-spam service',
+			// Logs, suppression, processors, retention.
+			'It does not contain your name, your email address or anything you wrote',
+			'deleted automatically after thirty days',
+			'do-not-send list',
+			'My email hosting provider stores the messages in my mailbox',
+			'I do not pass your booking request to anyone else',
+			'for as long as I need them to reply to you and to work with you',
+			// Health details stay out of the form.
+			'leave diagnoses, medications and medical history out of the form',
+			'email is not a secure way to send health details'
+		]) {
+			expect(text, phrase).toContain(phrase);
+		}
+	});
+
+	it('privacy: no longer describes the form that opened an email app', () => {
+		const text = pages.privacy.replace(/\s+/g, ' ');
+		expect(text).not.toMatch(/email app/i);
+		expect(text).not.toMatch(/runs entirely in your browser/i);
+		expect(text).not.toMatch(/does not (send|store|receive) (that message|anything you type)/i);
+		expect(text).not.toMatch(/only if you press send/i);
+		// "Collects nothing" is still true of reading the site, and only of that.
+		expect(text).not.toMatch(/This website collects nothing/);
+	});
+
+	it('privacy: carries no bracketed blanks, operator notes or statute citations', () => {
+		const prose = pages.privacy.slice(pages.privacy.indexOf('<LegalPage'));
+		// Square brackets appear nowhere in the page's prose.
+		expect(prose).not.toMatch(/[[\]]/);
+		expect(prose).not.toMatch(/\b(note to|owner:|operator|placeholder|fill in|insert)\b/i);
+		expect(prose).not.toMatch(/§|\bU\.S\.C\b|\bC\.F\.R\b|\bCiv\. Code\b|CAN-SPAM|CPRA/i);
 	});
 
 	it('disclaimer: says the things the page exists to say', () => {

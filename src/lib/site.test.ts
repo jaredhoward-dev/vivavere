@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { InquiryField, InquiryFieldError } from './inquiryContract.ts';
 import * as siteModule from './site.ts';
 import {
 	bookingForm,
@@ -161,13 +162,52 @@ describe('voice', () => {
 describe('inquiry form copy', () => {
 	const formStrings = collectStrings(bookingForm);
 
-	it('never says a request was received or a booking confirmed', () => {
-		// The form only opens the visitor's own email app; nothing reaches the
-		// coach until they press send there.
+	it('says a request was received, never that a spot is booked or confirmed', () => {
+		// The form sends a request; the coach still has to agree a time.
 		for (const s of formStrings) {
-			expect(s, s).not.toMatch(/received|confirmed|confirmation|booked/i);
+			expect(s, s).not.toMatch(/confirmed|confirmation|booked|reserved|guaranteed/i);
 		}
-		expect(bookingForm.confirmation.body).toContain('has not been sent yet');
+		expect(bookingForm.success.heading).toBe('Request Received');
+	});
+
+	it('promises no reply time', () => {
+		for (const s of formStrings) {
+			expect(s, s).not.toMatch(
+				/\b(?:within|hours?|minutes?|days?|shortly|soon|right away|immediately|promptly)\b/i
+			);
+		}
+	});
+
+	it('says plainly, in every failure notice, that the request was not sent', () => {
+		const { rateLimited, offline, other } = bookingForm.failure;
+		for (const notice of [rateLimited, offline, other]) {
+			expect(notice.title, notice.title).not.toBe('');
+			expect(notice.body, notice.title).toContain('not sent');
+			expect(notice.body, notice.title).toContain('What you typed is still here');
+		}
+	});
+
+	it('has a sentence for every field and every reason it can be refused', () => {
+		const fields: InquiryField[] = ['programId', 'name', 'email', 'preferred', 'goals'];
+		const reasons: InquiryFieldError[] = ['required', 'invalid', 'too_long'];
+		expect(Object.keys(bookingForm.errors).sort()).toEqual([...fields].sort());
+		for (const field of fields) {
+			expect(Object.keys(bookingForm.errors[field]).sort()).toEqual([...reasons].sort());
+			for (const reason of reasons) {
+				expect(bookingForm.errors[field][reason], `${field}.${reason}`).toMatch(/^Please|\. Please/);
+			}
+		}
+	});
+
+	it('names what pressing the button does, and points at the privacy page', () => {
+		expect(bookingForm.submitLabel).toBe('Send My Request');
+		expect(bookingForm.submitNote.before).toContain('sent to me by email');
+		expect(bookingForm.submitNote.before).not.toMatch(/email app|stores nothing/i);
+		expect(bookingForm.submitNote.linkLabel).not.toBe('');
+	});
+
+	it('tells anyone who reaches the hidden field to leave it empty', () => {
+		expect(bookingForm.fields.website.label).toMatch(/leave this field empty/i);
 	});
 
 	it('asks visitors to keep medical details out of the goals field', () => {
