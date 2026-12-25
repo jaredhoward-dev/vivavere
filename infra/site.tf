@@ -106,6 +106,8 @@ resource "aws_s3_bucket_ownership_controls" "site" {
 
 # SSE-S3, not a KMS key: the content is a public website, and CloudFront would
 # need a key policy grant to read KMS-encrypted objects.
+# Trivy wants a customer-managed KMS key here; the reasons above are why not.
+#trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "site" {
   bucket = aws_s3_bucket.site.id
 
@@ -312,6 +314,10 @@ resource "aws_cloudfront_response_headers_policy" "site" {
   }
 }
 
+# No WAF: a web ACL costs more per month than this whole account's budget, and
+# the origin is a private bucket of static files with no forms, logins or
+# query handling to protect. Revisit if the site ever gains a backend.
+#trivy:ignore:AWS-0011
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
   is_ipv6_enabled = true

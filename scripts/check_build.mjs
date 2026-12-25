@@ -66,12 +66,26 @@ export function decodeEntities(text) {
 const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea']);
 
 /**
+ * Removes comments, repeating until none is left: one pass over
+ * `<!-<!-- x -->- y -->` would leave a new `<!--` behind.
+ */
+export function stripComments(source) {
+	let out = source;
+	let previous;
+	do {
+		previous = out;
+		out = out.replace(/<!--[\s\S]*?-->/g, '');
+	} while (out !== previous);
+	return out;
+}
+
+/**
  * Reads the start tags of an HTML document.
  * Returns `tags` ({ name, attrs: Map, text?, inHead }) in document order;
  * `text` is the raw content of script/style/title/textarea elements.
  */
 export function parseHtml(source) {
-	const html = source.replace(/<!--[\s\S]*?-->/g, '');
+	const html = stripComments(source);
 	const lower = html.toLowerCase();
 	const tags = [];
 	const open = /<([a-zA-Z][^\s/>]*)/y;
@@ -551,7 +565,7 @@ export function checkBuild(buildDirArg, siteSourcePath = path.join(rootDir, 'src
 	if (!fs.existsSync(sitemapPath)) {
 		fail('sitemap.xml', 'missing');
 	} else {
-		const xml = fs.readFileSync(sitemapPath, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+		const xml = stripComments(fs.readFileSync(sitemapPath, 'utf8'));
 		const listed = [...xml.matchAll(/<loc>\s*([^<]*?)\s*<\/loc>/g)].map((m) => decodeEntities(m[1]));
 		const expected = new Set(pages.map((page) => ORIGIN + page.at));
 		const seen = new Set();
