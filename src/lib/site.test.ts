@@ -223,7 +223,7 @@ describe('inquiry form copy', () => {
 		for (const field of fields) {
 			expect(Object.keys(bookingForm.errors[field]).sort()).toEqual([...reasons].sort());
 			for (const reason of reasons) {
-				expect(bookingForm.errors[field][reason], `${field}.${reason}`).toMatch(/^Please|\. Please/);
+				expect(bookingForm.errors[field][reason], `${field}.${reason}`).toMatch(/(?:^|\. )Please/);
 			}
 		}
 	});
