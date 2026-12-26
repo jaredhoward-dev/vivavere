@@ -1,0 +1,100 @@
+name: repo guards
+
+# The stack-agnostic repo guards in scripts/ci-guards/ and scripts/git-hooks/,
+# as a reusable workflow: each project's ci.yml (template-owned) calls it as
+# one job and lists that job in its `CI gate` needs, so base owns what the
+# guards run and the project owns when its CI runs:
+#
+#   guards:
+#     uses: ./.github/workflows/repo-guards.yml
+#
+# Call it UNGATED (no `if:` on the `changes` job's output): every guard here
+# is cheap (checkout + Node, no install) and a docs-only PR is exactly the one
+# that can break a doc link or a Claude agent's citation. See
+# README-ci-gate.md.
+#
+# Every guard reads its project-specific settings from
+# scripts/ci-guards/config.json (project-owned; start from
+# config.example.json), and passes with no config at all:
+#
+#   claude-tooling  .claude/ agents, commands and skills: frontmatter always;
+#                   template placeholders and dead cited paths are advisory
+#                   until `claudeTooling.strict` is on.
+#   doc-links       every relative markdown link resolves, file and heading.
+#   env-isolation   committed .env.development files stay local-only.
+#   guard-tests     the node:test suites for the guards and hooks (the
+#                   project's own *.test.mjs in those folders included), then
+#                   the root package.json guards (no-ops without one): its
+#                   scripts resolve, and no pnpm/action-setup step names a
+#                   `version:` while `packageManager` pins pnpm.
+#
+# The client terms guard is not here: its terms file lives in <secrets-repo>,
+# which CI never sees, so it runs in the git hooks (.githooks/) instead.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  claude-tooling:
+    name: Claude tooling (agents and commands)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Agents and commands match the repo
+        run: node scripts/ci-guards/check_claude_tooling.mjs
+
+  doc-links:
+    name: Doc links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Every relative markdown link resolves
+        run: node scripts/ci-guards/check_doc_links.mjs
+
+  env-isolation:
+    name: Env isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Committed env files stay local-only (values are never printed)
+        run: node scripts/ci-guards/env-isolation.mjs
+
+  guard-tests:
+    name: Guard tests and root scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Guard and hook tests
+        run: node --test scripts/ci-guards/*.test.mjs scripts/git-hooks/*.test.mjs
+      - name: Root package.json scripts resolve and keep their groups
+        run: node scripts/ci-guards/root-scripts.mjs
+      - name: Only package.json's packageManager names a pnpm version
+        run: node scripts/ci-guards/check_pnpm_version.mjs

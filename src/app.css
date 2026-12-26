@@ -1,0 +1,79 @@
+/* Tailwind CSS v4. The theme is declared here (no tailwind.config.js); each
+   token below generates the utilities the components use: `--color-sage-dark`
+   gives `bg-sage-dark`, `text-sage-dark`, `border-sage-dark/20`, and so on.
+
+   Fonts are self-hosted: src/routes/+layout.svelte imports the @fontsource
+   stylesheets, so the built site requests nothing from a third party. */
+@import 'tailwindcss';
+/* The function's code (api/) is not page markup: without this, Tailwind's
+   automatic source detection turns class-like strings in it into CSS. */
+@source not "../api";
+
+@theme {
+	/* Sage (green) family */
+	--color-sage-light: #ebf0ec;
+	--color-sage: #7c9082;
+	--color-sage-dark: #5f7464;
+	--color-sage-deep: #3f5244;
+
+	/* Tide (blue) family */
+	--color-tide-light: #ebf4f7;
+	--color-tide-soft: #d8e8ee;
+	--color-tide: #6b9ac4;
+	--color-tide-dark: #4d7ba6;
+	/* Small text on white or tide-light: tide-dark misses WCAG AA 4.5:1 there. */
+	--color-tide-deep: #3d6890;
+
+	/* Alert (red) family: the inquiry form's errors, the only ones on the site.
+	   `alert` as text is 7.1:1 on alabaster and 6.6:1 on alert-light (WCAG AA
+	   needs 4.5:1); as a field's border or the failure notice's edge it is
+	   7.3:1 on white and 7.1:1 on alabaster (3:1 needed). Charcoal on
+	   alert-light is 12.4:1, and 6.8:1 at 80%. */
+	--color-alert: #a3271f;
+	--color-alert-light: #fdf1ef;
+
+	/* Ground and ink */
+	--color-alabaster: #fafbf9;
+	--color-charcoal: #24302a;
+
+	--font-serif: 'Cormorant Garamond', Georgia, serif;
+	--font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+
+	/* rounded-4xl, rounded-5xl */
+	--radius-4xl: 2rem;
+	--radius-5xl: 2.75rem;
+
+	/* shadow-soft, shadow-card */
+	--shadow-soft: 0 20px 40px -15px rgba(36, 48, 42, 0.06);
+	--shadow-card: 0 10px 30px -10px rgba(95, 116, 100, 0.12);
+
+	/* animate-fade-in: the booking modal's entrance. */
+	--animate-fade-in: fadeIn 0.2s ease-out;
+}
+
+/* Declared outside @theme so it is always emitted: the modal may also name it
+   directly, as `animate-[fadeIn_0.2s_ease-out]`. */
+@keyframes fadeIn {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html {
+		scroll-behavior: auto;
+	}
+
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}

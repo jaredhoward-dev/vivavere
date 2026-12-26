@@ -11,3 +11,47 @@
 
 .env
 .env.*
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# SvelteKit build output + generated types
+build/
+.svelte-kit/
+
+# Inquiry function bundle and zip (`pnpm build:api`)
+api/dist/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Test / coverage
+coverage/
+
+# Terraform, at any depth (infra/.gitignore has the detail for infra/ itself).
+# backend.config names the state bucket, whose name embeds the AWS account ID;
+# a saved plan holds decrypted values in plain form.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.json
+backend.config
+
+# Scanner output written by a local run of a CI step.
+*.sarif
+
+# Claude Code per-user and runtime state.
+.claude/settings.local.json
+.claude/*.lock
+.claude/worktrees/

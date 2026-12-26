@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" class="scroll-smooth scroll-pt-20">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- Matches the page ground (alabaster) so mobile browser chrome blends in. -->
+		<meta name="theme-color" content="#fafbf9" />
+		%sveltekit.head%
+	</head>
+	<body
+		data-sveltekit-preload-data="hover"
+		class="bg-alabaster text-charcoal font-sans antialiased selection:bg-tide-soft selection:text-charcoal overflow-x-hidden"
+	>
+		<div style="display: contents">%sveltekit.body%</div>
+		<!-- 404.html has no prerendered content, so without JavaScript it would be
+		     blank; on the other pages this is a small note under the footer. -->
+		<noscript>
+			<p style="margin: 0; padding: 1rem; text-align: center; font-size: 0.875rem">
+				Some features on this page need JavaScript. <a href="/" style="color: inherit">Go to the home page</a>
+			</p>
+		</noscript>
+	</body>
+</html>

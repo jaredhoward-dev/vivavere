@@ -1,0 +1,85 @@
+# Dependabot configuration
+# https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# Three dependency surfaces: the npm packages that build the site and the
+# booking form's function in `api/` (all devDependencies in the root
+# package.json; the function's are bundled into its zip), the GitHub Actions
+# pinned in `.github/workflows/`, and the Terraform providers in `infra/`.
+#
+# Minor and patch bumps arrive as one grouped PR per ecosystem. A major bump
+# gets its own PR, to be read and merged by hand.
+
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 5
+    # Wait 7 days after a release before proposing it, the same "at least
+    # seven days old" rule as the hand-made pins: a release pulled or found
+    # malicious in its first week never reaches a PR.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    # TypeScript majors are held (currently 6.x, which SvelteKit 3 needs).
+    # svelte-check 4.x refuses TypeScript 7, so that bump would take
+    # `pnpm check`, and with it the required `CI gate`, down. Lift this once
+    # svelte-check supports TypeScript 7.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+    groups:
+      site-toolchain:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    groups:
+      all-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "terraform"
+    directory: "/infra"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      terraform-providers:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

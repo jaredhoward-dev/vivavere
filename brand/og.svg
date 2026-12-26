@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <title>Viva Vere: Nutrition &amp; Wellness</title>
+  <!--
+    Social card, 1200x630. Editable source with live text: build_brand.sh
+    renders it to static/og.png with the brand fonts, and the PNG is what the
+    site serves. Nothing but the ambient shapes sits within 60px of an edge.
+    The tile and emblem are a copy of icon.svg: change both together.
+  -->
+  <defs>
+    <radialGradient id="tide">
+      <stop offset="0" stop-color="#D8E8EE" stop-opacity=".95"/>
+      <stop offset=".55" stop-color="#D8E8EE" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#D8E8EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sage">
+      <stop offset="0" stop-color="#DCE6DE" stop-opacity=".95"/>
+      <stop offset=".55" stop-color="#EBF0EC" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#EBF0EC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EBF0EC"/>
+      <stop offset="1" stop-color="#D8E8EE"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="#FAFBF9"/>
+  <circle cx="90" cy="40" r="470" fill="url(#tide)"/>
+  <circle cx="1130" cy="560" r="520" fill="url(#sage)"/>
+
+  <!-- Icon, 128px, centred on x=600 -->
+  <g transform="translate(536 84) scale(2)" fill="none">
+    <rect x=".75" y=".75" width="62.5" height="62.5" rx="17" fill="url(#tile)" stroke="#7C9082" stroke-opacity=".3" stroke-width="1.5"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path transform="translate(2.9 -1.6) scale(1.9)" d="M16 4C11 9 9 15 11 21C16 19 20 14 21 7C19.5 5.5 17.5 4.5 16 4Z" fill="#7C9082" fill-opacity=".4" stroke="#5F7464" stroke-width="2"/>
+      <path d="M11 42.5C17.7 38.5 24.3 38.5 32 42.5C39.7 46.5 46.3 46.5 53 42.5" stroke="#4D7BA6" stroke-width="4.4"/>
+      <path d="M12 53C18.5 49 25 49 32 53C39 57 45.5 57 52 53" stroke="#6B9AC4" stroke-width="4"/>
+    </g>
+  </g>
+
+  <!--
+    Font families are the names inside the static @fontsource files: the 500
+    and 600 weights are their own families ("... Medium", "... SemiBold").
+    build_brand.sh loads exactly the three faces used here; add a face to its
+    FACES list when you use a new weight or style.
+  -->
+  <g text-anchor="middle">
+    <text x="600" y="358" font-family="'Cormorant Garamond', Garamond, 'Noto Serif Display', Georgia, serif" font-size="148" font-weight="700" letter-spacing="-2" fill="#24302A">Viva Vere</text>
+    <!-- x is nudged right by half the tracking so the tracked line stays optically centred -->
+    <text x="603" y="414" font-family="'Plus Jakarta Sans SemiBold', 'Plus Jakarta Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="24" font-weight="600" letter-spacing="6" fill="#5F7464">NUTRITION &amp; WELLNESS</text>
+    <text x="600" y="524" font-family="'Cormorant Garamond Medium', 'Cormorant Garamond', Garamond, 'Noto Serif Display', Georgia, serif" font-size="52" font-style="italic" font-weight="500" fill="#3F5244">Living in Complete Alignment</text>
+  </g>
+  <path d="M568 456h64" stroke="#6B9AC4" stroke-width="2" stroke-linecap="round" stroke-opacity=".7"/>
+</svg>

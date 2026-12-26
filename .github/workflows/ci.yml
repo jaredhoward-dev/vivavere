@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
@@ -53,6 +55,99 @@ jobs:
         working-directory: infra
         run: terraform test
 
+  # The website and the booking form's function (api/): the same install,
+  # checks and builds deploy.yml runs at release time, so a broken build is
+  # caught on the PR and not when a release is cut.
+  # No `paths:` filter anywhere in this workflow: `CI gate` is the one required
+  # check, and a filtered-out workflow would leave it missing on the PR.
+  site:
+    name: site check + test + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version comes from the `packageManager` field in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: pnpm check
+        run: pnpm check
+
+      - name: pnpm test:scripts
+        run: pnpm test:scripts
+
+      - name: pnpm test
+        run: pnpm test
+
+      # The booking form's function (api/): bundled into api/dist/inquiry.zip,
+      # the file deploy.yml hands to Lambda. A bundling failure fails here,
+      # on the PR, and not when a release is cut.
+      - name: pnpm build:api
+        run: pnpm build:api
+
+      # The function's handler is `index.handler`, so the zip holds index.mjs
+      # and nothing else: every dependency is bundled into that one file. The
+      # size limit catches a bundle that pulled in something it should not
+      # have; Lambda's own limit is far higher.
+      - name: function zip holds index.mjs alone, under 5 MB
+        run: |
+          zip=api/dist/inquiry.zip
+          test -f "$zip" || { echo "::error::$zip is missing: \`pnpm build:api\` wrote no function zip."; exit 1; }
+          entries=$(unzip -Z1 "$zip")
+          if [ "$entries" != "index.mjs" ]; then
+            echo "::error::$zip must contain exactly index.mjs. It contains:"
+            echo "$entries"
+            exit 1
+          fi
+          size=$(stat -c %s "$zip")
+          if [ "$size" -gt 5242880 ]; then
+            echo "::error::$zip is $size bytes, over the 5 MB (5242880 bytes) limit. See what the bundle pulled in."
+            exit 1
+          fi
+          echo "$zip: index.mjs alone, $size bytes."
+
+      - name: pnpm build
+        run: pnpm build
+
+      # Walks build/: one title, description, canonical and h1 per page, every
+      # internal link and fragment resolves, the sitemap matches the pages,
+      # nothing loads from a third-party origin, and nothing of the dev-only
+      # API stand-in is in the build.
+      - name: pnpm test:build
+        run: pnpm test:build
+
+      # The checker's own rules, on small made-up builds.
+      - name: built-site checker tests
+        run: node --test scripts/check_build.test.mjs
+
+      # The CloudFront viewer-request function (www redirect, index.html
+      # rewrite) has no other runtime check before it is applied.
+      - name: CloudFront function tests
+        run: node --test infra/functions/viewer-request.test.mjs infra/functions/api-viewer-request.test.mjs
+
+      # The site is first-party only: fonts are self-hosted and nothing loads
+      # from a CDN (CLAUDE.md § Website). A hit here means the built pages
+      # would make a third-party request.
+      - name: built site makes no third-party requests
+        run: |
+          test -f build/index.html || { echo "::error::build/index.html is missing: the build produced no site."; exit 1; }
+          test -f build/404.html || { echo "::error::build/404.html is missing: CloudFront serves it for unknown paths (infra/site.tf)."; exit 1; }
+          if grep -rInE 'fonts\.googleapis|fonts\.gstatic|cdn\.tailwindcss' build/; then
+            echo "::error::The built site references a third-party host (matches above). Self-host it, or remove it."
+            exit 1
+          fi
+          echo "No third-party font or CDN references in build/."
+
   # TruffleHog secret scan (secret-scan.yml, which also runs the weekly
   # full-history sweep). Called so a verified or unknown finding fails the gate.
   secret-scan:
@@ -61,13 +156,22 @@ jobs:
       contents: read
     uses: ./.github/workflows/secret-scan.yml
 
+  # Repo guards (doc links, package.json script layout, one pnpm version,
+  # the guards' own tests): repo-guards.yml. Cheap, no install.
+  guards:
+    name: Repo guards
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-guards.yml
+
   # The one check branch protection requires. Add a new job's id to `needs`
   # to gate merges on it; the protection config never changes.
   ci-gate:
     name: CI gate
     runs-on: ubuntu-latest
     if: always()
-    needs: [terraform, secret-scan]
+    timeout-minutes: 5
+    needs: [terraform, site, secret-scan, guards]
     steps:
       - name: Require every upstream job to have passed
         env:

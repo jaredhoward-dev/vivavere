@@ -1,0 +1,51 @@
+{
+  "name": "vivavere",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "description": "Viva Vere website at vivavere.com: a SvelteKit static site (full prerender) styled with Tailwind CSS.",
+  "scripts": {
+    "//-- setup --": "Runs on every `pnpm install`: points git at the repo's hooks in .githooks/ (scripts/git-hooks/install.mjs; does nothing in CI or outside a git checkout).",
+    "prepare": "node scripts/git-hooks/install.mjs",
+    "//-- dev --": "SvelteKit dev server (http://localhost:7780). It also answers /api/* with the inquiry function's real handler, a mailer that only prints and in-memory counters (api/dev/vitePlugin.ts); INQUIRY_DEV_MODE=fail|noconfirm|rate|slow shows the form's other states (api/README.md).",
+    "dev": "vite dev --port 7780",
+    "//-- preview --": "Static preview (http://localhost:8880) of the built site; run `pnpm build` first.",
+    "preview": "vite preview --port 8880",
+    "//-- build --": "Production static build → ./build (adapter-static, full prerender). Fonts are self-hosted from @fontsource; the built site makes no third-party requests. build:api bundles the inquiry function (api/src/handler.ts) into api/dist/index.mjs and a reproducible api/dist/inquiry.zip for Lambda (api/build.mjs, api/README.md).",
+    "build": "vite build",
+    "build:api": "node api/build.mjs",
+    "//-- check --": "Type + Svelte diagnostics. svelte-kit sync first so generated types (.svelte-kit/) exist.",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "//-- test --": "Vitest unit suite (node environment, src/**/*.test.ts and api/**/*.test.ts; api/build.test.ts runs the real `build:api`); test:scripts validates this file's script layout (scripts/ci-guards/root-scripts.mjs); test:build checks the built site in ./build (head tags, internal links and anchors, sitemap, no third-party requests) and needs `pnpm build` first (scripts/check_build.mjs).",
+    "test": "vitest run",
+    "test:scripts": "node scripts/ci-guards/root-scripts.mjs",
+    "test:build": "node scripts/check_build.mjs"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "3.1191.0",
+    "@aws-sdk/client-sesv2": "3.1191.0",
+    "@fontsource/cormorant-garamond": "5.3.1",
+    "@fontsource/plus-jakarta-sans": "5.3.1",
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.2",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/aws-lambda": "8.10.165",
+    "@types/node": "26.6.12",
+    "aws-sdk-client-mock": "4.1.0",
+    "esbuild": "0.28.2",
+    "svelte": "5.61.0",
+    "svelte-check": "4.8.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "packageManager": "pnpm@10.33.2"
+}

@@ -1,0 +1,28 @@
+#!/bin/sh
+# The repo's own git hooks: scripts/git-hooks/install.mjs (the root `prepare`
+# script, so every `pnpm install`) points core.hooksPath here, so they run in
+# every checkout and worktree, for every commit, a Claude session's included,
+# with nothing else to install. Base-owned; project additions go in
+# .githooks/pre-commit.local (see below).
+#
+# 1. No client term in the staged changes (scripts/ci-guards/check_client_terms.mjs;
+#    a no-op without the project's terms file in <secrets-repo>). Fails closed: a
+#    missing node blocks the commit rather than skipping the check.
+# 2. .githooks/pre-commit.local, if the project has one (project-owned: base
+#    never ships it, so a sync can't overwrite it).
+# 3. If the pre-commit framework is installed, .pre-commit-config.yaml (gitleaks
+#    and the file checks); its client-terms hooks are skipped since step 1
+#    already ran them. `pre-commit install` refuses to run while core.hooksPath
+#    is set, so this is how its hooks run.
+set -e
+if ! command -v node >/dev/null 2>&1; then
+	echo "pre-commit: node is not on PATH, so the client terms guard can't run; fix PATH and commit again." >&2
+	exit 1
+fi
+node scripts/ci-guards/check_client_terms.mjs --staged
+if [ -x .githooks/pre-commit.local ]; then
+	.githooks/pre-commit.local
+fi
+if command -v pre-commit >/dev/null 2>&1 && [ -f .pre-commit-config.yaml ]; then
+	SKIP="client-terms,client-terms-message${SKIP:+,$SKIP}" exec pre-commit run --hook-stage pre-commit
+fi

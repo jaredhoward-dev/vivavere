@@ -7,9 +7,11 @@
 # every domain; the only account-specific value is the ownership token
 # (var.migadu_verification_token, in the operator's tfvars).
 #
-# Migadu is the only sender today, so the SPF authorizes it alone and fails
-# hard. If app mail (SES, Resend) is ever added, give it its own envelope
-# subdomain the way feohledger does with `send.` rather than widening this SPF.
+# Migadu is the only sender on the apex, so the SPF authorizes it alone and
+# fails hard. The inquiry form's mail goes out through SES (ses.tf), which
+# needs no change here: it has its own envelope subdomain, `send.`, with its
+# own SPF, and signs with its own DKIM keys. It relies on the `_dmarc` record
+# below, which is the only one the domain may have.
 
 locals {
   # Route 53 keys a record set by name and type, so the SPF and Migadu's
