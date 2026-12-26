@@ -180,6 +180,20 @@ run "bucket_is_readable_only_by_this_distribution" {
   }
 }
 
+run "caa_allows_only_amazon" {
+  command = plan
+
+  assert {
+    condition     = aws_route53_record.caa.name == "vivavere.com" && aws_route53_record.caa.type == "CAA"
+    error_message = "The CAA record must sit on the apex, where it covers every name under the domain."
+  }
+
+  assert {
+    condition     = aws_route53_record.caa.records == toset(["0 issue \"amazon.com\"", "0 issuewild \";\""])
+    error_message = "CAA must name Amazon as the only issuer and refuse wildcard certificates."
+  }
+}
+
 run "certificate_is_us_east_1_for_both_names" {
   command = plan
 
