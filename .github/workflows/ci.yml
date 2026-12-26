@@ -55,8 +55,9 @@ jobs:
         working-directory: infra
         run: terraform test
 
-  # The website: the same install, checks and build deploy.yml runs at release
-  # time, so a broken build is caught on the PR and not when a release is cut.
+  # The website and the booking form's function (api/): the same install,
+  # checks and builds deploy.yml runs at release time, so a broken build is
+  # caught on the PR and not when a release is cut.
   # No `paths:` filter anywhere in this workflow: `CI gate` is the one required
   # check, and a filtered-out workflow would leave it missing on the PR.
   site:
@@ -88,19 +89,51 @@ jobs:
       - name: pnpm test
         run: pnpm test
 
+      # The booking form's function (api/): bundled into api/dist/inquiry.zip,
+      # the file deploy.yml hands to Lambda. A bundling failure fails here,
+      # on the PR, and not when a release is cut.
+      - name: pnpm build:api
+        run: pnpm build:api
+
+      # The function's handler is `index.handler`, so the zip holds index.mjs
+      # and nothing else: every dependency is bundled into that one file. The
+      # size limit catches a bundle that pulled in something it should not
+      # have; Lambda's own limit is far higher.
+      - name: function zip holds index.mjs alone, under 5 MB
+        run: |
+          zip=api/dist/inquiry.zip
+          test -f "$zip" || { echo "::error::$zip is missing: \`pnpm build:api\` wrote no function zip."; exit 1; }
+          entries=$(unzip -Z1 "$zip")
+          if [ "$entries" != "index.mjs" ]; then
+            echo "::error::$zip must contain exactly index.mjs. It contains:"
+            echo "$entries"
+            exit 1
+          fi
+          size=$(stat -c %s "$zip")
+          if [ "$size" -gt 5242880 ]; then
+            echo "::error::$zip is $size bytes, over the 5 MB (5242880 bytes) limit. See what the bundle pulled in."
+            exit 1
+          fi
+          echo "$zip: index.mjs alone, $size bytes."
+
       - name: pnpm build
         run: pnpm build
 
       # Walks build/: one title, description, canonical and h1 per page, every
       # internal link and fragment resolves, the sitemap matches the pages,
-      # and nothing loads from a third-party origin.
+      # nothing loads from a third-party origin, and nothing of the dev-only
+      # API stand-in is in the build.
       - name: pnpm test:build
         run: pnpm test:build
+
+      # The checker's own rules, on small made-up builds.
+      - name: built-site checker tests
+        run: node --test scripts/check_build.test.mjs
 
       # The CloudFront viewer-request function (www redirect, index.html
       # rewrite) has no other runtime check before it is applied.
       - name: CloudFront function tests
-        run: node --test infra/functions/viewer-request.test.mjs
+        run: node --test infra/functions/viewer-request.test.mjs infra/functions/api-viewer-request.test.mjs
 
       # The site is first-party only: fonts are self-hosted and nothing loads
       # from a CDN (CLAUDE.md § Website). A hit here means the built pages

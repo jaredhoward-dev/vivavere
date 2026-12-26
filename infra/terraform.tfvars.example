@@ -28,3 +28,23 @@ budget_alert_emails = ["alerts@example.com"]
 # github_repository_id        = "1400885769"
 # github_deploy_environment   = "release"
 # site_noncurrent_version_days = 30
+
+# Booking inquiries (inquiry.tf, ses.tf, alarms.tf). The defaults work as they
+# are; alarm mail goes to budget_alert_emails.
+# Where inquiries are delivered. Unset means contact@<domain_name>. Keep it on
+# the domain until SES production access is granted: in the sandbox SES
+# delivers only to the domain's own addresses.
+# inquiry_owner_email     = "contact@vivavere.com"
+# inquiry_from_local_part = "bookings"   # needs a mailbox or alias on Migadu
+# inquiry_from_name       = "Viva Vere"
+# inquiry_rate_ip_max            = 5
+# inquiry_rate_ip_window_seconds = 3600
+# inquiry_rate_ip_daily_max      = 10
+# inquiry_rate_email_daily_max   = 2
+# inquiry_rate_global_daily_max  = 100
+# Leave unset on a new account (its concurrency limit is too low to reserve
+# from). 0 switches the form's backend off.
+# inquiry_reserved_concurrency = 2
+# inquiry_timeout_seconds    = 10
+# inquiry_memory_mb          = 256
+# inquiry_log_retention_days = 30

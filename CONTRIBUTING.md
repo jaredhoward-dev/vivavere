@@ -80,6 +80,13 @@ say so in the PR description.
 
 - All copy lives in `src/lib/site.ts`; components render it. Don't hard-code
   text in a component.
+- The booking form's function is in `api/`, with its tests beside the code;
+  they run in `pnpm test`. The form and the function share one wire contract,
+  `src/lib/inquiryContract.ts`. The rules that keep the form safe to run (no
+  visitor text in the confirmation email, no personal data in logs, never a
+  `403` or `404` from the API, the function keeps accepting the previous
+  payload) are in `CLAUDE.md` § Booking form backend, and a change to what
+  the form collects, sends or logs changes `/privacy/` in the same PR.
 - The site is first-party only: no third-party script, font, embed or tracker
   unless `/privacy/` is updated first. CI searches the built files for font
   and CDN hosts, and the content security policy in `infra/site.tf` allows
@@ -95,6 +102,17 @@ The same steps CI runs, in the same order:
 ```
 pnpm check && pnpm test:scripts && pnpm test && pnpm build
 ```
+
+CI also bundles the function and checks the built site; after a change under
+`api/` or to the build, run those too:
+
+```
+pnpm build:api && pnpm test:build
+```
+
+Nothing here needs an AWS account: the function's tests use fakes, and
+`pnpm dev` serves the form's backend locally without sending anything
+(`docs/run-locally.md`).
 
 For a change under `infra/`:
 

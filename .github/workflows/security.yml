@@ -61,8 +61,9 @@ jobs:
       fail-fast: false
       matrix:
         # javascript-typescript covers the site (SvelteKit: .ts, .js and
-        # .svelte are picked up automatically), the scripts in scripts/ and
-        # the CloudFront function in infra/functions/.
+        # .svelte are picked up automatically), the booking form's function
+        # in api/, the scripts in scripts/ and the CloudFront function in
+        # infra/functions/.
         #
         # actions covers every workflow under .github/workflows/. The query
         # set flags untrusted-input → shell-script injection (e.g. PR title

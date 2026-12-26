@@ -8,7 +8,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	plugins: [svelte({ configFile: false })],
 	test: {
-		include: ['src/**/*.test.ts'],
+		// api/ is the inquiry function (a Lambda, bundled by api/build.mjs).
+		include: ['src/**/*.test.ts', 'api/**/*.test.ts'],
+		exclude: ['**/node_modules/**', 'api/dist/**'],
 		environment: 'node'
 	}
 });

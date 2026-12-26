@@ -1,9 +1,10 @@
 # Dependabot configuration
 # https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 #
-# Three dependency surfaces: the npm packages that build the site (all
-# devDependencies), the GitHub Actions pinned in `.github/workflows/`, and the
-# Terraform providers in `infra/`.
+# Three dependency surfaces: the npm packages that build the site and the
+# booking form's function in `api/` (all devDependencies in the root
+# package.json; the function's are bundled into its zip), the GitHub Actions
+# pinned in `.github/workflows/`, and the Terraform providers in `infra/`.
 #
 # Minor and patch bumps arrive as one grouped PR per ecosystem. A major bump
 # gets its own PR, to be read and merged by hand.

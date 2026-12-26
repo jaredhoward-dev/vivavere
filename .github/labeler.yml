@@ -3,12 +3,13 @@
 # changed file, applies the label.
 #
 # These globs reflect this repo's layout: a SvelteKit static site at the repo
-# root and Terraform in infra/.
+# root, the booking form's function in api/ and Terraform in infra/.
 
 "area:site":
   - changed-files:
       - any-glob-to-any-file:
           - src/**
+          - api/**
           - vite.config.ts
           - vitest.config.ts
           - tsconfig.json

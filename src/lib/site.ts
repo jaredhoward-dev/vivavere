@@ -475,10 +475,25 @@ interface BookingField {
 	placeholder: string;
 }
 
+/** The sentence shown under a field for each reason it can be refused. */
+type BookingFieldErrors = Record<
+	import('./inquiryContract.ts').InquiryField,
+	Record<import('./inquiryContract.ts').InquiryFieldError, string>
+>;
+
+/** One notice shown when a request could not be sent. */
+interface BookingFailure {
+	title: string;
+	body: string;
+}
+
 /**
- * Every string the inquiry form shows. The site is static, so the form only
- * opens the visitor's own email app; the copy must never say a request was
- * received or a booking confirmed.
+ * Every string the inquiry form shows. The form posts to the site's own
+ * inquiry API, which emails the request to the coach and, when it can, a short
+ * note to the visitor saying it arrived. That note is not a copy of what they
+ * typed and may not be sent at all, so no string here promises it. A request
+ * is not a booking: the wording may say a request was received, never that a
+ * spot is booked or confirmed, and it promises no reply time.
  */
 export interface BookingFormCopy {
 	eyebrow: string;
@@ -489,32 +504,76 @@ export interface BookingFormCopy {
 	pickTime: { question: string; linkLabel: string };
 	/** Screen-reader text after a link that opens a new tab. */
 	newTabNote: string;
+	/** Explains the * beside a required field's label. */
 	requiredNote: string;
-	/** Screen-reader text beside the * of a required field. */
-	requiredLabel: string;
 	/** Shown in brackets after the label of an optional field. */
 	optionalLabel: string;
 	fields: {
 		program: { label: string };
-		/** `blankError` is the validation message for a name of only spaces. */
-		name: BookingField & { blankError: string };
+		name: BookingField;
 		email: BookingField;
 		date: BookingField;
-		/** `helper` is the line under the textarea. */
-		goals: BookingField & { helper: string };
+		/**
+		 * `helper` sits between the label and the textarea, so it is read before
+		 * anything is typed. `counter` appears near the length limit: <typed>
+		 * `of` <limit> `after`, then `atLimit` once nothing more fits.
+		 */
+		goals: BookingField & {
+			helper: string;
+			counter: { of: string; after: string; atLimit: string };
+		};
+		/**
+		 * The field no person sees (it catches automated submissions). The label
+		 * is for someone who reaches it anyway, and names nothing a browser or
+		 * password manager would offer to fill in.
+		 */
+		website: { label: string };
 	};
+	/** Inline messages, by the wire contract's field and reason. */
+	errors: BookingFieldErrors;
 	submitLabel: string;
-	submitNote: string;
-	/** Shown after submit, once the email app has been handed the request. */
-	confirmation: {
+	/** The submit button's label while a request is on its way. */
+	sendingLabel: string;
+	/** Announced to screen readers when sending starts. */
+	sendingStatus: string;
+	/** The submit button's label after a request could not be sent. */
+	retryLabel: string;
+	/** Under the button: `before` <privacy page link> `after`. */
+	submitNote: { before: string; linkLabel: string; after: string };
+	/** Shown when a request could not be sent; what was typed is kept. */
+	failure: {
+		rateLimited: BookingFailure;
+		offline: BookingFailure;
+		/**
+		 * Anything else, a timed-out request included: the request may have
+		 * arrived all the same, so this one does not say it was not sent.
+		 */
+		other: BookingFailure;
+		/** Link that opens the visitor's email app with the request written out. */
+		emailLabel: string;
+		/** What that link does, for someone who has never used one. */
+		emailNote: string;
+		/** Shown only when the note is too long to fit that email in full. */
+		emailTruncatedNote: string;
+		/** Link to the booking page. */
+		bookingLabel: string;
+	};
+	/** Shown in place of the form once a request has been accepted. */
+	success: {
 		heading: string;
-		body: string;
-		/** Extra sentence, shown only when the note was cut to fit the email link. */
-		truncatedNote: string;
-		/** `before` <email link> `between` <booking link> `after`. */
-		fallback: { before: string; between: string; linkLabel: string; after: string };
+		/**
+		 * `before` <program name> `after`. Says what happens next in the same
+		 * words as the email the visitor is sent (api/src/messages.ts).
+		 */
+		body: { before: string; after: string };
+		/**
+		 * Only when the note to the visitor was accepted for sending: `before`
+		 * <their address> `after`. Left out otherwise, which is an ordinary
+		 * outcome and reads as one.
+		 */
+		noteSent: { before: string; after: string };
+		pickTime: { question: string; linkLabel: string };
 		returnLabel: string;
-		editLabel: string;
 	};
 }
 
@@ -528,15 +587,10 @@ export const bookingForm = {
 	},
 	newTabNote: '(opens in a new tab)',
 	requiredNote: 'Fields marked * are required.',
-	requiredLabel: 'required',
 	optionalLabel: 'optional',
 	fields: {
 		program: { label: 'Selected Program / Service' },
-		name: {
-			label: 'Full Name',
-			placeholder: 'Your name',
-			blankError: 'Please enter your name.'
-		},
+		name: { label: 'Full Name', placeholder: 'Your name' },
 		email: { label: 'Email Address', placeholder: 'you@example.com' },
 		date: {
 			label: 'Preferred Start Date or Session Window',
@@ -544,28 +598,90 @@ export const bookingForm = {
 		},
 		goals: {
 			label: 'Your Goals',
-			placeholder:
-				'Tell me a bit about your eating habits, your routine, or what you’re hoping to change.',
+			placeholder: 'Tell me a bit about your routine and what you’re hoping to change.',
 			helper:
-				'Please leave out diagnoses, medications and medical history; email isn’t private enough for those.'
+				'Everyday words are best, like “more energy” or “easier weekday meals”. Please leave out diagnoses, medications and medical history; email isn’t private enough for those.',
+			counter: {
+				of: ' of ',
+				after: ' characters used',
+				atLimit: '. That is as much as this box can hold.'
+			}
+		},
+		website: { label: 'Please leave this field empty' }
+	},
+	errors: {
+		programId: {
+			required: 'Please choose a program or service.',
+			invalid: 'Please choose a program or service from the list.',
+			too_long: 'Please choose a program or service from the list.'
+		},
+		name: {
+			required: 'Please enter your name.',
+			invalid: 'Please check your name.',
+			too_long: 'That name is too long for this form. Please shorten it.'
+		},
+		email: {
+			required: 'Please enter your email address.',
+			invalid:
+				'That doesn’t look like an email address. Please check it (for example: you@example.com).',
+			too_long: 'That email address is too long for this form. Please check it.'
+		},
+		preferred: {
+			required: 'Please enter a start date or session window.',
+			invalid: 'Please check this and keep it to one short line.',
+			too_long: 'That is too long for this form. Please shorten it.'
+		},
+		goals: {
+			required: 'Please tell me a little about your goals.',
+			invalid: 'Please check what you wrote here.',
+			too_long: 'That is too long for this form. Please shorten it.'
 		}
 	},
-	submitLabel: 'Open My Email App to Send',
-	submitNote:
-		'This form opens your own email app with your request written out. Nothing is sent until you press send there, and this site stores nothing you type here.',
-	confirmation: {
-		heading: 'One More Step: Press Send',
-		body: 'Your email app should have opened with your request ready to go. It has not been sent yet: press send in your email app and it will reach me.',
-		truncatedNote:
-			'Your note was too long to pass along in full, so I shortened it. You can finish it in the email before you press send.',
-		fallback: {
-			before: 'If no email app opened, write to me at ',
-			between: ' or ',
-			linkLabel: 'pick a time on my booking page',
-			after: '.'
+	submitLabel: 'Send My Request',
+	sendingLabel: 'Sending…',
+	sendingStatus: 'Sending your request',
+	retryLabel: 'Try Again',
+	submitNote: {
+		before:
+			'When you press the button, your request is sent to me by email, and a short note normally goes to your address to say it arrived. ',
+		linkLabel: 'How I handle your details',
+		after: '.'
+	},
+	failure: {
+		rateLimited: {
+			title: 'Please try again later',
+			body: 'This form has had too many requests in a short time, so yours was not sent. What you typed is still here.'
 		},
-		returnLabel: 'Return to Viva Vere',
-		editLabel: 'Back to the form'
+		offline: {
+			title: 'You appear to be offline',
+			body: 'Your request was not sent. What you typed is still here. Please check your connection and try again.'
+		},
+		other: {
+			title: 'Something went wrong',
+			body: 'Your request may not have reached me. What you typed is still here, so please try again.'
+		},
+		emailLabel: 'Email me instead',
+		emailNote:
+			'“Email me instead” opens your email app with your request already written. Press send there.',
+		emailTruncatedNote:
+			'Your note is too long to pass along in full that way, so the email will hold a shortened copy. You can finish it there before you press send.',
+		bookingLabel: 'Pick a time on my booking page'
+	},
+	success: {
+		heading: 'Request Received',
+		body: {
+			before: 'Thank you. I have your request for ',
+			after: '. I will reply by email to talk through the next step with you.'
+		},
+		noteSent: {
+			before: 'A short email to say your request arrived should reach ',
+			after: '. If you don’t see it, please check your spam folder; I still have your request.'
+		},
+		pickTime: {
+			question: 'Want to pick a time now?',
+			linkLabel: 'Open my booking page'
+		},
+		returnLabel: 'Return to Viva Vere'
 	}
 } as const satisfies BookingFormCopy;
 
@@ -590,7 +706,7 @@ export const legal = {
 	updatedIso: '2026-12-25',
 	privacy: {
 		title: 'Privacy',
-		description: `What the ${site.name} website does and does not collect: no cookies, no analytics and no trackers. Anything you share reaches me only by email you choose to send.`
+		description: `What the ${site.name} website does and does not collect: no cookies, no analytics and no trackers. The booking form sends your request to me by email, and the site keeps no database of requests.`
 	},
 	disclaimer: {
 		title: 'Disclaimer',

@@ -1,6 +1,8 @@
-// Builds the `mailto:` URL the inquiry form opens. The site has no backend, so
-// the visitor's own email app carries the request: nothing here sends, stores
-// or logs anything. Pure, so it is unit-tested (inquiry.test.ts).
+// Builds a `mailto:` URL holding an inquiry. The booking form sends through
+// the site's own API (inquirySubmit.ts); this is the fallback it offers when
+// that fails, so a visitor can still send what they typed from their own email
+// app. Nothing here sends, stores or logs anything. Pure, so it is unit-tested
+// (inquiry.test.ts).
 
 export interface Inquiry {
 	/** Address the email goes to. */
