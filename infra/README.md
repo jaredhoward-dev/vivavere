@@ -72,9 +72,22 @@ delete it after the apply.
 
 ### 5. Finish in Migadu
 
-Run its DNS check, then create the `contact@vivavere.com` mailbox (add aliases
-the same way). Once a few days of DMARC reports show Migadu aligning, raise
-`dmarc_policy` to `quarantine`, then `reject`.
+Run its DNS check, then set up the addresses. The domain has two mailboxes and
+everything else is an alias:
+
+| Address | What it is | Who reads it |
+|---|---|---|
+| `ops@vivavere.com` | Mailbox for machine mail: DMARC reports, and AWS's bounce and complaint notices for the booking form | The developer |
+| `postmaster@`, `abuse@`, `admin@`, `bookings@` | Aliases to `ops@` | |
+| `koa@vivavere.com` | The owner's mailbox, the one clients are written to from. Booking requests are delivered here (`inquiry_owner_email`) | The owner |
+| `contact@vivavere.com` | The address published on the website; an alias to `koa@` | |
+
+Machine mail stays out of the owner's inbox, and nothing a client sends lands
+in a mailbox only the developer reads. Add an alias before its address is
+published or used anywhere.
+
+Once a few days of DMARC reports show Migadu aligning, raise `dmarc_policy` to
+`quarantine`, then `reject`.
 
 ## Website hosting
 
@@ -293,7 +306,7 @@ alerts.
 #### 1. Create `bookings@` on Migadu
 
 admin.migadu.com → Domains → `vivavere.com` → add `bookings` as an alias of
-the contact mailbox (or a mailbox of its own). Inquiry mail is sent from that
+the `ops@` mailbox. Inquiry mail is sent from that
 address: SES forwards bounce and complaint notices to it, and a visitor may
 reply to it. Without the address those are lost.
 
@@ -573,8 +586,9 @@ registered (renews 2027-10-01), mail DNS applied.
 
 - [x] Migadu DNS check passed
 - [x] `koa@vivavere.com` mailbox created
-- [x] `contact@vivavere.com` mailbox, created 2026-12-26. DMARC reports go here
-- [x] `admin@`, `postmaster@` and `abuse@` are aliases that deliver to `contact@` (2026-12-26). The `admin@` mailbox Migadu made with the domain still exists and is unused
+- [x] `ops@vivavere.com` mailbox, created 2026-12-26, for DMARC reports and AWS notices. Its password is set from the invitation email
+- [x] `postmaster@`, `abuse@`, `admin@` and `bookings@` are aliases that deliver to `ops@` (2026-12-26). The `admin@` mailbox Migadu made with the domain still exists and is unused
+- [ ] After the apply that moves the DMARC report address to `ops@`: delete the `contact@` mailbox and recreate `contact@` as an alias to `koa@`
 - [ ] Round-trip test: Gmail → `koa@` → reply lands in Gmail's inbox, not spam
 - [ ] After a week or two of clean DMARC reports: `dmarc_policy = "quarantine"` in `infra-secrets/vivavere/prod.tfvars`, plan, apply
 

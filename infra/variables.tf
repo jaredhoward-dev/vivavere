@@ -81,7 +81,7 @@ variable "dmarc_policy" {
 }
 
 variable "dmarc_report_email" {
-  description = "Mailbox that receives DMARC aggregate reports (rua), such as contact@<domain> on Migadu. Published in DNS. Must be on the domain itself: receivers drop reports addressed to another domain that has not authorized them. Null publishes the policy with no reporting address."
+  description = "Mailbox that receives DMARC aggregate reports (rua), such as ops@<domain> on Migadu. Published in DNS. Must be on the domain itself: receivers drop reports addressed to another domain that has not authorized them. Null publishes the policy with no reporting address."
   type        = string
   default     = null
 
