@@ -5,7 +5,8 @@
 # static hosting for the website with the role that deploys to it (site.tf),
 # the booking-inquiry form's backend (inquiry.tf: one function behind the
 # site's own /api/*, with its outbound mail in ses.tf and its alarms in
-# alarms.tf), and an account-wide cost budget (budgets.tf).
+# alarms.tf), an account-wide cost budget (budgets.tf), and the account-wide
+# access guardrails (account.tf).
 #
 # State lives in the S3 bucket the estate account bootstrap created in this
 # account (`vivavere-tfstate-<account-id>`). Locking is S3-native via
