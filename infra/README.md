@@ -12,6 +12,7 @@ Terraform for the Vivavere AWS account. Scope today:
 | `ses.tf` | Outbound mail for inquiries through Amazon SES: domain identity, DKIM and MAIL FROM records, configuration set, the function's right to send |
 | `alarms.tf` | Alarms on the inquiry function, its logged failures and the account's SES reputation, emailed through one SNS topic |
 | `budgets.tf` | Account-wide monthly budget with email alerts |
+| `account.tf` | Account-wide guardrails: S3 Block Public Access for the whole account, and an IAM Access Analyzer for access from outside it |
 | `tests/` | Plan-only `terraform test` against mocked providers (no credentials) |
 
 Operator config is **not** in this public repo. The canonical tfvars is
@@ -542,6 +543,28 @@ would be about 1 to 2 USD of DynamoDB writes; the daily cap bounds SES at the
 
 Prices are approximate, for us-east-1; check the AWS pricing pages before
 relying on one.
+
+## Account guardrails
+
+Two settings in `account.tf` that hold for the whole account, not for one
+resource:
+
+- **S3 Block Public Access, account level.** All four blocks on. Every bucket
+  here already blocks public access itself; this makes it true of any bucket
+  created later as well. The website is unaffected: CloudFront reads its
+  bucket through origin access control, which is not public access.
+- **IAM Access Analyzer** `vivavere-prod-external-access`. It raises a finding
+  for every resource policy that lets a principal outside the account in. It
+  costs nothing.
+
+After the first apply, read the analyzer's findings once: IAM → Access
+Analyzer → Findings, signed in to the **Vivavere** account. The roles that are
+meant to be assumed from outside (single sign-on, the organization's access
+role, the GitHub deploy roles) will be listed; archive those. A finding that
+shows up later is something that changed.
+
+Nothing emails a new finding. Look at the page when something in the account's
+access changes, and at each audit.
 
 ## Status
 
