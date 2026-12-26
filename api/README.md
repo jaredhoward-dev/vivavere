@@ -38,7 +38,9 @@ origin's error responses.
    under two seconds. The answer is `200 {"ok":true,"confirmation":"sent"}`
    and nothing else happens.
 5. Clean the fields (trim, one line each except `goals`, control characters
-   out) and validate them, or `400 invalid` naming each field.
+   out) and validate them, or `400 invalid` naming each field. The email
+   address is checked by `isPlausibleEmail` in the shared contract; see
+   "The address is sent to as typed" below.
 6. Count the request against the limits below. `429 rate_limited` with
    `Retry-After` for a visitor over the hourly or daily limit, or
    `503 unavailable` at the daily cap for everyone.
@@ -64,6 +66,27 @@ characters and invisible format characters (direction overrides, zero-width
 characters) are removed, and it opens by saying the details came from a
 visitor and have not been checked.
 
+### The address is sent to as typed
+
+The contract's check is deliberately plain (one `@`, a dot in the domain, no
+spaces, no characters that could add a second recipient), with two rules that
+keep the address written to the same as the one the owner reads:
+
+- No `/`, `?`, `#` or `%` after the `@`. A domain is turned into its ASCII
+  form the way a URL's host is read, which stops at the first three and
+  decodes the fourth: `jane@one.example#.two.example` would have been written
+  to as `jane@one.example`. They stay allowed before the `@`, where they are
+  ordinary characters.
+- No dot first, last or twice together on either side of the `@`
+  (`a..b@example.com`, `.a@example.com`, `a@example..com`). SES refuses such
+  an address, and that would fail the owner's email too.
+
+Both give the visitor the form's usual error under the email field (`400
+invalid` with `email: invalid` from the API, which pages already handle). `sesAddress` (`src/messages.ts`) checks the domain again and returns
+no address if it would not be sent to as typed; the owner then still gets the
+request, with the typed address in the body and no Reply-To. An address with a
+plus tag, and a domain in another script, are accepted as before.
+
 ### Rate limits
 
 Counted in DynamoDB so every instance shares them, as fixed windows. Every
@@ -74,7 +97,7 @@ key holds an HMAC under `RATE_KEY_SALT`, never an address of either kind.
 | 1     | `ip#<hmac>#<window start>`       | one visitor: `RATE_IP_MAX` per `RATE_IP_WINDOW_SECONDS` | `429`, retry when the window ends |
 | 1     | `ipday#<hmac>#<UTC date>`        | one visitor: `RATE_IP_DAILY_MAX` per day           | `429`, retry at UTC midnight    |
 | 2     | `global#<UTC date>`              | everyone: `RATE_GLOBAL_DAILY_MAX` per day          | `503`, retry at UTC midnight    |
-| 2     | `to#<hmac of the email>#<UTC date>` | one recipient: `RATE_EMAIL_DAILY_MAX` confirmations per day | owner emailed, confirmation skipped, `200` with `"confirmation":"failed"` |
+| 2     | `to#<hmac of the inbox>#<UTC date>` | one recipient: `RATE_EMAIL_DAILY_MAX` confirmations per day | owner emailed, confirmation skipped, `200` with `"confirmation":"failed"` |
 
 The counters with the same order number are updated together, so a request
 costs two round trips to the table. Step 2 happens only for a request that
@@ -85,7 +108,22 @@ alone. Only requests that passed validation are counted at all.
 The visitor is the address in the `True-Client-IP` header, which the site's
 CloudFront distribution sets itself (`src/clientAddress.ts`; never
 `X-Forwarded-For`, which a client can write). An IPv6 address counts as its
-/64. The recipient is the confirmation's address, trimmed and lower-cased.
+/64.
+
+The recipient is the inbox the confirmation's address reaches, as far as its
+spelling tells (`recipientMailbox` in `src/rateLimit.ts`), so writing one
+address several ways does not get it several days' worth of confirmations:
+
+- trimmed and lower-cased;
+- a `+tag` dropped, at every domain: `ada+one@example.org` counts as
+  `ada@example.org`;
+- at `gmail.com` and `googlemail.com`, dots in the name dropped and the two
+  domains counted as one: `a.da@googlemail.com` counts as `ada@gmail.com`.
+
+This is for the count alone. The confirmation and the owner's Reply-To use the
+address exactly as typed. At a mail service where `+` is an ordinary character
+two people could share one count; the cost is a confirmation left out, and the
+owner still gets both requests.
 
 If that header is missing or unreadable every visitor shares one bucket, and
 the per-visitor limits become limits on the whole site. The function then logs

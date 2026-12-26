@@ -337,6 +337,15 @@ describe('validation', () => {
 		['email with a space', { email: 'ada @example.org' }, { email: 'invalid' }],
 		['email with a display name', { email: 'Ada <ada@example.org>' }, { email: 'invalid' }],
 		['two addresses', { email: 'ada@example.org,eve@example.net' }, { email: 'invalid' }],
+		['email with # in the domain', { email: 'jane@evil.example#.gmail.com' }, { email: 'invalid' }],
+		['email with / in the domain', { email: 'jane@evil.example/.gmail.com' }, { email: 'invalid' }],
+		['email with ? in the domain', { email: 'jane@evil.example?.gmail.com' }, { email: 'invalid' }],
+		['email with % in the domain', { email: 'a@ex%61mple.com' }, { email: 'invalid' }],
+		['email with two dots together in the name', { email: 'a..b@example.com' }, { email: 'invalid' }],
+		['email with a dot first', { email: '.a@example.com' }, { email: 'invalid' }],
+		['email with a dot before the @', { email: 'a.@example.com' }, { email: 'invalid' }],
+		['email with two dots together in the domain', { email: 'a@example..com' }, { email: 'invalid' }],
+		['email with a dot after the @', { email: 'a@.example.com' }, { email: 'invalid' }],
 		['email too long', { email: `${'a'.repeat(INQUIRY_LIMITS.email)}@example.org` }, { email: 'too_long' }],
 		['preferred not a string', { preferred: 5 }, { preferred: 'invalid' }],
 		['preferred too long', { preferred: 'p'.repeat(INQUIRY_LIMITS.preferred + 1) }, { preferred: 'too_long' }],
@@ -552,6 +561,15 @@ describe('the two emails', () => {
 		expect(sent[0].text).toContain('Email: ada@bücher.example');
 	});
 
+	it('sends to an address with a plus tag exactly as typed', async () => {
+		const { handler, sent } = setup();
+		secrets.push('ada+coaching');
+		expect(bodyOf(await handler(postInquiry({ email: 'Ada+Coaching@example.org' })))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(sent[0].replyTo).toBe('Ada+Coaching@example.org');
+		expect(sent[1].to).toBe('Ada+Coaching@example.org');
+		expect(sent[0].text).toContain('Email: Ada+Coaching@example.org');
+	});
+
 	it('still reaches the owner when SES cannot write to the visitor’s address', async () => {
 		const { handler, sent } = setup();
 		secrets.push('zoë');
@@ -744,6 +762,47 @@ describe('per-recipient cap', () => {
 		expect(bodyOf(await from(handler, 5, { email: 'other@example.net' }))).toEqual({ ok: true, confirmation: 'sent' });
 		expect(sent.filter((mail) => mail.kind === 'owner')).toHaveLength(5);
 		expect(sent.filter((mail) => mail.kind === 'confirmation')).toHaveLength(3);
+	});
+
+	it('counts a plus tag, and every spelling of one Gmail inbox, as one recipient', async () => {
+		secrets.push('victim', 'ictim', '203.0.113');
+		const { handler, sent } = setup();
+		const spellings = [
+			'victim@gmail.com',
+			'victim+1@gmail.com',
+			'v.ictim@gmail.com',
+			'victim@googlemail.com',
+			'V.I.C.tim+two@GoogleMail.com',
+			'victim+3@gmail.com'
+		];
+		const answers: unknown[] = [];
+		for (const [n, email] of spellings.entries()) answers.push(bodyOf(await from(handler, n + 1, { email })).confirmation);
+		// Two confirmations a day to the inbox, however it is written.
+		expect(answers).toEqual(['sent', 'sent', 'failed', 'failed', 'failed', 'failed']);
+		// What was sent went to the address exactly as typed, and the owner can reply to each.
+		expect(sent.filter((mail) => mail.kind === 'confirmation').map((mail) => mail.to)).toEqual([
+			'victim@gmail.com',
+			'victim+1@gmail.com'
+		]);
+		expect(sent.filter((mail) => mail.kind === 'owner').map((mail) => mail.replyTo)).toEqual([
+			'victim@gmail.com',
+			'victim+1@gmail.com',
+			'v.ictim@gmail.com',
+			'victim@googlemail.com',
+			'V.I.C.tim+two@googlemail.com',
+			'victim+3@gmail.com'
+		]);
+
+		// A plus tag at any other domain; dots there are part of the name.
+		const other = setup({ env: { ...testEnv, RATE_EMAIL_DAILY_MAX: '1' } });
+		expect(bodyOf(await from(other.handler, 1, { email: 'victim+a@example.net' }))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(bodyOf(await from(other.handler, 2, { email: 'victim+b@example.net' }))).toEqual({ ok: true, confirmation: 'failed' });
+		expect(bodyOf(await from(other.handler, 3, { email: 'victim@example.net' }))).toEqual({ ok: true, confirmation: 'failed' });
+		expect(bodyOf(await from(other.handler, 4, { email: 'vic.tim@example.net' }))).toEqual({ ok: true, confirmation: 'sent' });
+		expect(other.sent.filter((mail) => mail.kind === 'confirmation').map((mail) => mail.to)).toEqual([
+			'victim+a@example.net',
+			'vic.tim@example.net'
+		]);
 	});
 
 	it('starts again the next UTC day', async () => {

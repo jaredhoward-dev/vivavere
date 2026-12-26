@@ -54,6 +54,12 @@ code is right and this section is stale.
   confirmations a UTC day, after which the owner still gets the request and
   only the confirmation is left out. A refused request still counts toward
   its own address's limits, never toward the daily cap.
+- **One inbox is one recipient, however it is written**
+  (`recipientMailbox` in `api/src/rateLimit.ts`): the count drops a `+tag` at
+  every domain, and at Gmail also the dots in the name, with
+  `googlemail.com` counted as `gmail.com`. Otherwise `name+1@`, `name+2@`,
+  `n.ame@` and so on would each get their own two confirmations in the same
+  inbox. Only the count uses this form; mail goes to the address as typed.
 - **An IPv6 visitor is counted as its /64** (`api/src/clientAddress.ts`): one
   home or phone is handed a whole /64 and could use a new address from it for
   every request. The address comes from the CDN's view of the connection,
@@ -369,7 +375,11 @@ General information, not legal advice. Ask counsel before relying on any of it.
 - **Address checks.** "Format validation does not prove mailbox access"
   (https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html,
   checked 2026-12-25). The form's address check only keeps out values that
-  could not be an address or could carry a second recipient.
+  could not be an address, could carry a second recipient, or would be
+  written to as a different address than the one typed: `/`, `?`, `#` or `%`
+  in the domain (read as the end of a URL's host, or decoded, when the domain
+  is put in its ASCII form) and a dot first, last or twice together (SES
+  refuses those). `api/README.md` has the detail.
 
 #### Known gap: no CAPTCHA
 

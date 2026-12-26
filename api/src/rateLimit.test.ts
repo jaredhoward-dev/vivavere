@@ -11,6 +11,7 @@ import {
 	ipKey,
 	memoryRateStore,
 	recipientKey,
+	recipientMailbox,
 	type FallbackFloor,
 	type RateStage,
 	type RateSettings,
@@ -90,6 +91,8 @@ describe('keys', () => {
 	});
 
 	it('the recipient key is an HMAC of the trimmed, lower-cased address and the UTC day', () => {
+		expect(recipientMailbox('  Ada+One@Example.ORG ')).toBe('ada@example.org');
+		expect(recipientMailbox('V.Ictim+x@GoogleMail.com')).toBe('victim@gmail.com');
 		const key = recipientKey('ada@example.org', settings.rateKeySalt, NOW / 1000);
 		expect(key).toBe(`to#${hashBucket('ada@example.org', settings.rateKeySalt)}#2026-03-10`);
 		expect(key).toMatch(/^to#[0-9a-f]{32}#2026-03-10$/);
@@ -99,6 +102,39 @@ describe('keys', () => {
 		expect(recipientKey('eve@example.org', settings.rateKeySalt, NOW / 1000)).not.toBe(key);
 		expect(recipientKey('ada@example.org', 'another-salt-0123456789', NOW / 1000)).not.toBe(key);
 		expect(recipientKey('ada@example.org', settings.rateKeySalt, NOW / 1000 + 86_400)).not.toBe(key);
+	});
+
+	const keyOf = (email: string) => recipientKey(email, settings.rateKeySalt, NOW / 1000);
+
+	it('the recipient key ignores a plus tag, at any domain', () => {
+		expect(keyOf('ada+one@example.org')).toBe(keyOf('ada@example.org'));
+		expect(keyOf('Ada+two+three@Example.org')).toBe(keyOf('ada@example.org'));
+		expect(keyOf('victim+1@gmail.com')).toBe(keyOf('victim@gmail.com'));
+		// Only a tag is dropped: another name is another mailbox.
+		expect(keyOf('adam@example.org')).not.toBe(keyOf('ada@example.org'));
+		expect(keyOf('ada@example.net')).not.toBe(keyOf('ada@example.org'));
+		// A local part that is nothing but a tag is left as typed.
+		expect(keyOf('+tag@example.org')).not.toBe(keyOf('+other@example.org'));
+	});
+
+	it('the recipient key counts every spelling of one Gmail inbox together', () => {
+		const key = keyOf('victim@gmail.com');
+		for (const spelling of [
+			'v.ictim@gmail.com',
+			'v.i.c.t.i.m@gmail.com',
+			'victim@googlemail.com',
+			'V.Ictim+news@GoogleMail.com',
+			' vic.tim+a.b@gmail.com '
+		]) {
+			expect(keyOf(spelling), spelling).toBe(key);
+		}
+		expect(keyOf('victims@gmail.com')).not.toBe(key);
+	});
+
+	it('the recipient key keeps dots that are part of the name everywhere but Gmail', () => {
+		expect(keyOf('a.da@example.org')).not.toBe(keyOf('ada@example.org'));
+		expect(keyOf('victim@gmail.com.example')).not.toBe(keyOf('victim@gmail.com'));
+		expect(keyOf('v.ictim@gmail.com.example')).not.toBe(keyOf('victim@gmail.com.example'));
 	});
 });
 

@@ -38,6 +38,31 @@ describe('sesAddress', () => {
 		expect(sesAddress('@example.org')).toBeNull();
 		expect(sesAddress('nobody')).toBeNull();
 	});
+
+	it('keeps the local part exactly as typed, tag, dots and capitals included', () => {
+		expect(sesAddress('V.Ictim+1@gmail.com')).toBe('V.Ictim+1@gmail.com');
+		expect(sesAddress('a/b?c#d%e@example.org')).toBe('a/b?c#d%e@example.org');
+		expect(sesAddress('ada@Example.ORG')).toBe('ada@example.org');
+		expect(sesAddress('ada@xn--bcher-kva.example')).toBe('ada@xn--bcher-kva.example');
+	});
+
+	// A domain is read the way a URL's host is, which stops at `/`, `?` and `#`
+	// and decodes `%`: the address sent to would not be the one typed.
+	it.each([
+		'jane@evil.example#.gmail.com',
+		'jane@evil.example/.gmail.com',
+		'jane@evil.example?.gmail.com',
+		'a@ex%61mple.com',
+		'a@bücher.example#.example.org',
+		'a@b%C3%BCcher.example',
+		'a@example.com:25',
+		'a@exam\tple.com',
+		'a@exam\nple.com',
+		'a@example.com\\x',
+		'a@1.22'
+	])('returns null for %j: the domain would not be sent to as typed', (address) => {
+		expect(sesAddress(address)).toBeNull();
+	});
 });
 
 describe('ownerNotification', () => {

@@ -100,12 +100,29 @@ export function oneLine(value: string): string {
  * in the domain, no spaces or control characters, no angle brackets, commas
  * or semicolons (which could smuggle a second recipient into a header). Real
  * validation is the confirmation email arriving.
+ *
+ * Two more rules keep the address that is written to the one that was typed:
+ *
+ *   - no `/`, `?`, `#` or `%` after the `@`. The function turns the domain
+ *     into its ASCII form the way a URL's host is read, which stops at the
+ *     first three and decodes the fourth, so `jane@one.example#.two.example`
+ *     would be written to as `jane@one.example`. No domain contains them.
+ *   - no dot first, last or twice together, on either side of the `@`. No
+ *     mailbox is named that way, and the mail service refuses such an address.
  */
 export function isPlausibleEmail(value: string): boolean {
 	if (value.length > INQUIRY_LIMITS.email) return false;
-	return /^[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f]+@[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f]+\.[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f.]{2,}$/.test(
-		value
-	);
+	if (
+		!/^[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f]+@[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f]+\.[^\s@<>,;:"()[\]\\\u0000-\u001f\u007f.]{2,}$/.test(
+			value
+		)
+	) {
+		return false;
+	}
+	// Exactly one `@` from here on.
+	const [local, domain] = value.split('@');
+	if (/[/?#%]/.test(domain)) return false;
+	return [local, domain].every((part) => !part.startsWith('.') && !part.endsWith('.') && !part.includes('..'));
 }
 
 /**
