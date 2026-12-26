@@ -152,8 +152,9 @@ png() {
 
 # ------------------------------------------------------------- exports ----
 # favicon.svg: icon.svg without comments, title or indentation.
-sed -e ':a' -e 'N' -e '$!ba' \
-  -e 's/<!--\([^-]\|-[^-]\)*-->//g' \
+# Extended regex (-E): BSD sed has no \| in basic regex, and left the comment in.
+sed -E -e ':a' -e 'N' -e '$!ba' \
+  -e 's/<!--([^-]|-[^-])*-->//g' \
   -e 's/<title>[^<]*<\/title>//g' \
   -e 's/>[[:space:]]*</></g' \
   -e 's/[[:space:]]*$//' \
