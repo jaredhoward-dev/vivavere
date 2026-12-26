@@ -8,10 +8,12 @@
 //   everyone             RATE_GLOBAL_DAILY_MAX per UTC day, so a flood from
 //                        many addresses cannot run through the account's
 //                        sending quota
-//   per recipient        RATE_EMAIL_DAILY_MAX confirmations to one email
-//                        address per UTC day, so the form cannot be aimed at
-//                        a third party's inbox. Past it the owner still gets
-//                        the request; only the confirmation is left out.
+//   per recipient        RATE_EMAIL_DAILY_MAX confirmations to one inbox per
+//                        UTC day, so the form cannot be aimed at a third
+//                        party's inbox. Spellings of one inbox (a `+tag`,
+//                        Gmail's dots) count together. Past it the owner
+//                        still gets the request; only the confirmation is
+//                        left out.
 //
 // All are fixed windows counted in a store every instance of the function
 // shares (DynamoDB; rateStore.dynamo.ts). The logic here knows only the
@@ -72,13 +74,45 @@ export function globalKey(nowSeconds: number): string {
 	return `global#${utcDay(nowSeconds)}`;
 }
 
+/** Domains that deliver to Gmail inboxes, where dots in the name mean nothing. */
+const GMAIL_DOMAINS: readonly string[] = ['gmail.com', 'googlemail.com'];
+
 /**
- * Key for one recipient in one UTC day. The address is trimmed and
- * lower-cased first, so `Ada@Example.org` and `ada@example.org` are one
- * mailbox, and it is stored as an HMAC: the table never holds an address.
+ * The inbox an address reaches, as far as can be told from its spelling, so
+ * the cap counts one inbox once however the address is written. Used for the
+ * count alone: mail goes to the address as typed.
+ *
+ *   - trimmed and lower-cased: `Ada@Example.org` is `ada@example.org`
+ *   - a `+tag` is dropped, at every domain: `ada+one@` and `ada+two@` reach
+ *     `ada@` at the mail services that support tags, which is most of them
+ *   - at Gmail, dots in the name are dropped and `googlemail.com` is
+ *     `gmail.com`: `a.da@googlemail.com` is `ada@gmail.com`
+ *
+ * At a service where `+` is an ordinary character, two people whose
+ * addresses differ only after it share one count. The cost is a confirmation
+ * left out; the owner still gets both requests.
+ */
+export function recipientMailbox(email: string): string {
+	const address = email.trim().toLowerCase();
+	const at = address.lastIndexOf('@');
+	if (at <= 0) return address;
+	let local = address.slice(0, at);
+	let domain = address.slice(at + 1);
+	const plus = local.indexOf('+');
+	if (plus > 0) local = local.slice(0, plus);
+	if (GMAIL_DOMAINS.includes(domain)) {
+		local = local.replaceAll('.', '');
+		domain = GMAIL_DOMAINS[0];
+	}
+	return `${local}@${domain}`;
+}
+
+/**
+ * Key for one recipient in one UTC day: an HMAC of the inbox the address
+ * reaches (recipientMailbox), so the table never holds an address.
  */
 export function recipientKey(email: string, salt: string, nowSeconds: number): string {
-	return `to#${hashBucket(email.trim().toLowerCase(), salt)}#${utcDay(nowSeconds)}`;
+	return `to#${hashBucket(recipientMailbox(email), salt)}#${utcDay(nowSeconds)}`;
 }
 
 /**

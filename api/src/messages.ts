@@ -65,14 +65,25 @@ function truncate(value: string, max: number): string {
  * SES does not speak SMTPUTF8: a domain in another script is sent in its ASCII
  * (punycode) form, and an address whose local part is not ASCII cannot be sent
  * to at all.
+ *
+ * The address returned is the one typed or there is none. `domainToASCII`
+ * reads its input as a URL's host: it stops at `/`, `?` and `#`, decodes `%`,
+ * drops tabs and line breaks and rewrites a number as an IPv4 address, and
+ * each of those would send to a domain the visitor did not type and the
+ * owner's email does not show. The contract refuses such addresses first
+ * (isPlausibleEmail); this is the second check, for a caller that skipped it.
  */
 export function sesAddress(address: string): string | null {
 	const at = address.lastIndexOf('@');
 	if (at <= 0) return null;
 	const local = address.slice(0, at);
 	if (!/^[\x21-\x7e]+$/.test(local)) return null;
-	const domain = domainToASCII(address.slice(at + 1));
+	const typed = address.slice(at + 1);
+	if (/[\s\u0000-\u001f\u007f/?#%:\\]/.test(typed)) return null;
+	const domain = domainToASCII(typed);
 	if (!domain || !/^[a-z0-9.-]+$/i.test(domain)) return null;
+	// A domain typed in ASCII comes back unchanged but for its case.
+	if (/^[\x21-\x7e]+$/.test(typed) && domain !== typed.toLowerCase()) return null;
 	const ascii = `${local}@${domain}`;
 	return ascii.length <= INQUIRY_LIMITS.email ? ascii : null;
 }

@@ -99,6 +99,18 @@ describe('validation on submit', () => {
 		expect(send).not.toHaveBeenCalled();
 	});
 
+	it.each(['jane@evil.example#.gmail.com', 'a@ex%61mple.com', 'a..b@example.com'])(
+		'refuses %s before anything is posted',
+		async (email) => {
+			const { form, send } = filledForm();
+			form.email = email;
+			await form.submit('intro');
+			expect(form.errors).toEqual({ email: 'invalid' });
+			expect(form.firstInvalid).toBe('email');
+			expect(send).not.toHaveBeenCalled();
+		}
+	);
+
 	it('refuses text past a limit', async () => {
 		const { form, send } = filledForm();
 		form.goals = 'x'.repeat(INQUIRY_LIMITS.goals + 1);
