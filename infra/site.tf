@@ -205,10 +205,34 @@ resource "aws_s3_bucket_policy" "site" {
 
 # --- Certificate -------------------------------------------------------------
 
+# CAA: which certificate authorities may issue for vivavere.com and every name
+# under it. Amazon is the only one that should (ACM, for the certificate
+# below), and nothing here uses a wildcard, so wildcards are refused outright.
+# A CA checks this record at issuance and at each renewal, so it has to exist
+# before the certificate is requested and stay for as long as ACM renews it.
+#
+# The mail provider's hostnames are not affected: the autoconfig name is a
+# CNAME into their zone, and a CA follows the CNAME to their own CAA policy.
+# Adding any other CA-issued certificate on this domain means adding its
+# issuer here first.
+resource "aws_route53_record" "caa" {
+  zone_id = data.aws_route53_zone.platform.zone_id
+  name    = var.domain_name
+  type    = "CAA"
+  ttl     = 300
+  records = [
+    "0 issue \"amazon.com\"",
+    "0 issuewild \";\"",
+  ]
+}
+
 # CloudFront only accepts certificates from us-east-1, whatever var.aws_region
 # is, so the certificate and its validation use the pinned alias.
 resource "aws_acm_certificate" "site" {
   provider = aws.us_east_1
+
+  # Requested only once the CAA record is in place.
+  depends_on = [aws_route53_record.caa]
 
   domain_name               = local.site_apex
   subject_alternative_names = [local.site_www]

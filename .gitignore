@@ -12,6 +12,10 @@
 .env
 .env.*
 
+# Private keys and certificates' key files. None belongs in this repo.
+*.pem
+*.key
+
 # Dependencies
 node_modules/
 .pnpm-store/

@@ -93,6 +93,9 @@ What gets created:
   `/about/`.
 - **ACM certificate** for both names, in us-east-1, validated and renewed
   through records in the zone.
+- **CAA record** on the apex: Amazon is the only certificate authority allowed
+  to issue for the domain, and wildcard certificates are refused. A certificate
+  from any other authority needs its issuer added to the record first.
 - **Route 53** A and AAAA alias records for both names. They sit beside the
   mail records at the apex; different record types don't collide.
 - **IAM role** `vivavere-prod-site-deploy` for the deploy workflow, and the
