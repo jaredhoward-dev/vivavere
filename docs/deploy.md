@@ -245,7 +245,7 @@ address their confirmation came from. Without it both are lost, and nothing
 says so.
 
 admin.migadu.com → Domains → `vivavere.com` → add `bookings` as an alias of
-the contact mailbox (or as a mailbox of its own).
+the `ops@` mailbox (`infra/README.md` § 5 has the domain's address layout).
 
 While there, check that the address inquiries are delivered to is a mailbox
 that exists and that you read: `contact@vivavere.com`, unless

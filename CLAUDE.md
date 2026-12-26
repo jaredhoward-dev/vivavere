@@ -15,7 +15,10 @@ S3 + CloudFront hosting, the function's role, table, SES identity and alarms).
 - The domain is registered by hand in the Route 53 console, never by Terraform
   (`infra/domain.tf` explains why).
 - Mailboxes run on the estate's shared Migadu account, and the apex SPF
-  authorizes Migadu alone. Amazon SES also sends, for the booking form only,
+  authorizes Migadu alone. Two mailboxes: `ops@` for machine mail (the
+  developer reads it; role addresses and `bookings@` are aliases to it) and
+  `koa@` for the owner and the business's clients (`contact@`, the published address, is
+  an alias to it). Layout: `infra/README.md` § 5. Amazon SES also sends, for the booking form only,
   as `bookings@`: it signs with its own DKIM keys and uses the envelope domain
   `send.vivavere.com`, which has its own SPF. Never add SES to the apex SPF
   and never add a second `_dmarc` record (`infra/ses.tf` explains).

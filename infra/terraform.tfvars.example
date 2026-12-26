@@ -16,7 +16,7 @@ budget_alert_emails = ["alerts@example.com"]
 # From admin.migadu.com → Domains → vivavere.com, the part after
 # `hosted-email-verify=`. Leave unset until the domain is added in Migadu.
 # migadu_verification_token = "REPLACE"
-# dmarc_report_email        = "contact@vivavere.com"
+# dmarc_report_email        = "ops@vivavere.com"
 # dmarc_policy              = "none"   # raise to "quarantine" once reports align
 
 # Website hosting (site.tf). The defaults are right for this repository.
