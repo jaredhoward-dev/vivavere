@@ -573,8 +573,8 @@ registered (renews 2027-10-01), mail DNS applied.
 
 - [x] Migadu DNS check passed
 - [x] `koa@vivavere.com` mailbox created
-- [ ] `contact@vivavere.com` mailbox — DMARC reports go here, so they're lost until it exists
-- [ ] Point `admin@`, `postmaster@`, `abuse@` at `contact@`
+- [x] `contact@vivavere.com` mailbox, created 2026-12-26. DMARC reports go here
+- [x] `admin@`, `postmaster@` and `abuse@` are aliases that deliver to `contact@` (2026-12-26). The `admin@` mailbox Migadu made with the domain still exists and is unused
 - [ ] Round-trip test: Gmail → `koa@` → reply lands in Gmail's inbox, not spam
 - [ ] After a week or two of clean DMARC reports: `dmarc_policy = "quarantine"` in `infra-secrets/vivavere/prod.tfvars`, plan, apply
 
