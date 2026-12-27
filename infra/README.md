@@ -588,7 +588,7 @@ registered (renews 2027-10-01), mail DNS applied.
 - [x] `koa@vivavere.com` mailbox created
 - [x] `ops@vivavere.com` mailbox, created 2026-12-26, for DMARC reports and AWS notices. Its password is set from the invitation email
 - [x] `postmaster@`, `abuse@`, `admin@` and `bookings@` are aliases that deliver to `ops@` (2026-12-26). The `admin@` mailbox Migadu made with the domain still exists and is unused
-- [ ] After the apply that moves the DMARC report address to `ops@`: delete the `contact@` mailbox and recreate `contact@` as an alias to `koa@`
+- [x] `contact@` is an alias to `koa@` (2026-12-26). The mailbox of that name was deleted after the apply moved the DMARC report address to `ops@`
 - [ ] Round-trip test: Gmail → `koa@` → reply lands in Gmail's inbox, not spam
 - [ ] After a week or two of clean DMARC reports: `dmarc_policy = "quarantine"` in `infra-secrets/vivavere/prod.tfvars`, plan, apply
 
