@@ -11,7 +11,9 @@
 	import '@fontsource/plus-jakarta-sans/latin-600.css';
 	import '@fontsource/plus-jakarta-sans/latin-700.css';
 	import '../app.css';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { startMotion } from '#lib/motion.ts';
 	import AnnouncementBar from '#lib/components/AnnouncementBar.svelte';
 	import BookingModal from '#lib/components/BookingModal.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
@@ -27,6 +29,8 @@
 	// own to point at.
 	const isError = $derived(page.error !== null);
 	const ogImage = site.url + site.ogImage;
+
+	onMount(startMotion);
 </script>
 
 <svelte:head>

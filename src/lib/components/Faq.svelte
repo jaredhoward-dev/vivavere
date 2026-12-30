@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { reveal } from '#lib/motion.ts';
 	import FaqItem from '#lib/components/FaqItem.svelte';
 	import { faqSection, faqs, sectionIds } from '#lib/site.ts';
 
@@ -19,7 +20,7 @@
 	class="py-20 bg-white border-t border-sage-light"
 >
 	<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-		<div class="text-center mb-12">
+		<div use:reveal class="text-center mb-12">
 			<!-- tide-deep (#3d6890): tide-dark is 4.47:1 on white at this size (see ProgramCard.svelte). -->
 			<span class="text-xs font-bold uppercase tracking-[0.2em] text-tide-deep block mb-3">
 				{faqSection.eyebrow}
@@ -31,12 +32,14 @@
 
 		<div class="space-y-4">
 			{#each faqs as faq, index (faq.question)}
-				<FaqItem
-					{faq}
-					open={openIndex === index}
-					ontoggle={() => toggle(index)}
-					onreveal={() => (openIndex = index)}
-				/>
+				<div use:reveal={index}>
+					<FaqItem
+						{faq}
+						open={openIndex === index}
+						ontoggle={() => toggle(index)}
+						onreveal={() => (openIndex = index)}
+					/>
+				</div>
 			{/each}
 		</div>
 	</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { reveal } from '#lib/motion.ts';
 	// The philosophy section: a heading block and the three pillar cards.
 	import { philosophy, pillars, sectionIds, type Pillar, type Tone } from '#lib/site.ts';
 
@@ -28,7 +29,7 @@
 	class="py-20 bg-white border-y border-sage-light/80"
 >
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-		<div class="max-w-3xl mx-auto text-center mb-16">
+		<div use:reveal class="max-w-3xl mx-auto text-center mb-16">
 			<!-- tide-dark is 4.47:1 on white at this size; #3d6890 is 5.9:1. -->
 			<p class="text-xs font-bold uppercase tracking-[0.2em] text-tide-deep mb-3">
 				{philosophy.eyebrow}
@@ -45,16 +46,17 @@
 		</div>
 
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-			{#each pillars as pillar (pillar.title)}
+			{#each pillars as pillar, i (pillar.title)}
+				<div use:reveal={i} class="flex">
 				<div
 					class={[
-						'p-8 rounded-4xl border transition-all duration-300 shadow-sm',
+						'motion-lift w-full p-8 rounded-4xl border transition-all duration-300 shadow-sm',
 						card[pillar.tone]
 					]}
 				>
 					<div
 						class={[
-							'w-12 h-12 rounded-2xl flex items-center justify-center mb-6',
+							'motion-icon w-12 h-12 rounded-2xl flex items-center justify-center mb-6',
 							iconBox[pillar.tone]
 						]}
 					>
@@ -76,6 +78,7 @@
 					</div>
 					<h3 class="font-serif text-2xl font-semibold text-charcoal mb-3">{pillar.title}</h3>
 					<p class="text-sm text-charcoal/75 leading-relaxed">{pillar.body}</p>
+				</div>
 				</div>
 			{/each}
 		</div>

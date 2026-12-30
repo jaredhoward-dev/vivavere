@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { reveal } from '#lib/motion.ts';
 	import ProgramCard from '#lib/components/ProgramCard.svelte';
 	import { programFilter } from '#lib/programFilter.svelte.ts';
 	import { countPrograms, filterLabel, gridPrograms } from '#lib/programs.ts';
@@ -14,7 +15,7 @@
      closes the block the mockup drew as one section. -->
 <section id={sectionIds.services} aria-labelledby={headingId} class="pt-24 pb-12 relative">
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-		<div class="max-w-3xl mx-auto text-center mb-12">
+		<div use:reveal class="max-w-3xl mx-auto text-center mb-12">
 			<span class="text-xs font-bold uppercase tracking-[0.2em] text-sage-dark block mb-3">
 				{programsSection.eyebrow}
 			</span>
@@ -57,8 +58,8 @@
 		     cards) is centred. The widths are the old grid's tracks: 1, 2 and 4
 		     across with the same 1.5rem gap. Cards on a row stretch to one height. -->
 		<div id={gridId} class="flex flex-wrap justify-center items-stretch gap-6">
-			{#each cards as program (program.id)}
-				<div class="flex w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(25%-1.125rem)]">
+			{#each cards as program, i (program.id)}
+				<div use:reveal={i} class="flex w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(25%-1.125rem)]">
 					<ProgramCard {program} />
 				</div>
 			{/each}
