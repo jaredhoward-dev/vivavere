@@ -79,30 +79,24 @@
 }
 
 /* ---------- Motion (src/lib/motion.ts) ----------
-   Three levels, set on <html data-motion>. Gentle: sections and cards fade up
-   as they scroll into view. Lively adds slow ambient motion (the hero's
-   background shapes, illustration and card) and hover lifts. Bold adds
-   parallax, a deeper entrance, the retreat timeline drawing itself and a sheen
-   on the main button. Nothing starts hidden unless `motion-ready` is set, which
-   the script skips when reduced motion is asked for. */
+   Sections and cards fade up as they scroll into view; the hero carries slow
+   ambient motion (drifting shapes, a floating card, wind through the
+   illustration) and cards lift on hover. Nothing starts hidden or moves unless
+   `motion-ready` is set on <html>, which the script skips when reduced motion
+   is asked for. */
 html.motion-ready [data-reveal] {
 	transition:
 		opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-		transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-		filter 0.8s ease-out;
+		transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
 	transition-delay: calc(var(--reveal-i, 0) * 110ms);
 }
 html.motion-ready [data-reveal]:not(.is-in) {
 	opacity: 0;
 	transform: translateY(28px);
 }
-html.motion-ready[data-motion='bold'] [data-reveal]:not(.is-in) {
-	transform: translateY(56px) scale(0.96);
-	filter: blur(6px);
-}
 
-/* Lively and bold: ambient motion. */
-html.motion-ready:is([data-motion='lively'], [data-motion='bold']) {
+/* Ambient motion. */
+html.motion-ready {
 	.motion-drift {
 		animation: vv-drift 11s ease-in-out infinite alternate;
 	}
@@ -147,13 +141,13 @@ html.motion-ready:is([data-motion='lively'], [data-motion='bold']) {
 	}
 }
 
-/* Lively and bold: wind through the hero illustration. The branch bends from
+/* Wind through the hero illustration. The branch bends from
    its base in a 7s gust cycle; the streaks, the flower's nod and the torn-off
    leaf and petals keep time with it. */
 .motion-blow {
 	display: none;
 }
-html.motion-ready:is([data-motion='lively'], [data-motion='bold']) {
+html.motion-ready {
 	.motion-lean {
 		transform-box: view-box;
 		transform-origin: 110px 142px;
@@ -232,34 +226,6 @@ html.motion-ready:is([data-motion='lively'], [data-motion='bold']) {
 	}
 }
 
-/* Bold only. */
-html.motion-ready[data-motion='bold'] {
-	.motion-parallax {
-		translate: 0 calc(var(--scroll-y, 0) * var(--parallax, 0.2) * 1px);
-	}
-	.motion-timeline::before {
-		transform-origin: top;
-		transform: scaleY(0);
-		transition: transform 1.8s cubic-bezier(0.4, 0, 0.2, 1) 0.3s;
-	}
-	.motion-timeline.is-in::before {
-		transform: scaleY(1);
-	}
-	.motion-shine {
-		position: relative;
-		overflow: hidden;
-	}
-	.motion-shine::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
-		transform: translateX(-120%);
-		animation: vv-shine 4.5s ease-in-out 1.5s infinite;
-		pointer-events: none;
-	}
-}
-
 @keyframes vv-drift {
 	from {
 		transform: translate(0, 0) scale(1);
@@ -312,15 +278,6 @@ html.motion-ready[data-motion='bold'] {
 	}
 	70% {
 		transform: translateY(1px) rotate(3deg);
-	}
-}
-@keyframes vv-shine {
-	0% {
-		transform: translateX(-120%);
-	}
-	40%,
-	100% {
-		transform: translateX(120%);
 	}
 }
 

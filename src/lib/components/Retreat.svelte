@@ -149,7 +149,7 @@
 
 					<ol
 						use:revealOnScroll={2}
-						class="motion-timeline space-y-6 relative before:absolute before:inset-y-2 before:left-4 before:w-0.5 before:bg-linear-to-b before:from-tide before:via-sage before:to-tide-dark"
+						class="space-y-6 relative before:absolute before:inset-y-2 before:left-4 before:w-0.5 before:bg-linear-to-b before:from-tide before:via-sage before:to-tide-dark"
 					>
 						{#each retreat.timeline as entry (entry.time)}
 							{@const tone = tones[entry.tone]}

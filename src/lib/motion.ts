@@ -5,13 +5,6 @@
 // with reduced motion asked for, everything is simply shown.
 import type { Action } from 'svelte/action';
 
-/** How much the page moves. Chosen in the dev-only switcher while comparing. */
-export type MotionLevel = 'off' | 'gentle' | 'lively' | 'bold';
-export const motionLevels: readonly MotionLevel[] = ['off', 'gentle', 'lively', 'bold'];
-export const defaultMotion: MotionLevel = 'lively';
-
-const storageKey = 'vv-motion-preview';
-
 let observer: IntersectionObserver | undefined;
 
 function getObserver(): IntersectionObserver {
@@ -43,37 +36,8 @@ export const reveal: Action<HTMLElement, number | undefined> = (node, index = 0)
 	};
 };
 
-/** Applies a level to <html> and starts the hidden-until-seen state. */
-export function applyMotion(level: MotionLevel): void {
-	const root = document.documentElement;
-	root.dataset.motion = level;
+/** Starts the hidden-until-seen state and the ambient motion. */
+export function startMotion(): void {
 	const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-	root.classList.toggle('motion-ready', level !== 'off' && !reduced);
-}
-
-export function savedMotion(): MotionLevel {
-	const saved = localStorage.getItem(storageKey);
-	return motionLevels.includes(saved as MotionLevel) ? (saved as MotionLevel) : defaultMotion;
-}
-
-export function saveMotion(level: MotionLevel): void {
-	localStorage.setItem(storageKey, level);
-}
-
-/** Bold only: background shapes drift against the scroll. */
-export function startParallax(): () => void {
-	let frame = 0;
-	const update = () => {
-		frame = 0;
-		document.documentElement.style.setProperty('--scroll-y', String(window.scrollY));
-	};
-	const onScroll = () => {
-		if (!frame) frame = requestAnimationFrame(update);
-	};
-	window.addEventListener('scroll', onScroll, { passive: true });
-	update();
-	return () => {
-		window.removeEventListener('scroll', onScroll);
-		if (frame) cancelAnimationFrame(frame);
-	};
+	document.documentElement.classList.toggle('motion-ready', !reduced);
 }

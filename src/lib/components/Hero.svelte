@@ -47,7 +47,7 @@
 	}
 
 	const primaryClass =
-		'motion-shine w-full sm:w-auto px-8 py-4 rounded-full bg-sage-dark hover:bg-sage-deep text-white font-semibold text-sm tracking-wide shadow-card hover:-translate-y-0.5 transition-all duration-200 text-center';
+		'w-full sm:w-auto px-8 py-4 rounded-full bg-sage-dark hover:bg-sage-deep text-white font-semibold text-sm tracking-wide shadow-card hover:-translate-y-0.5 transition-all duration-200 text-center';
 	const secondaryClass =
 		'w-full sm:w-auto px-8 py-4 rounded-full bg-tide-light hover:bg-tide-soft text-charcoal font-semibold text-sm tracking-wide border border-tide/30 transition-all duration-200 flex items-center justify-center gap-2';
 </script>
@@ -116,13 +116,11 @@
 
 	<div
 		aria-hidden="true"
-		style="--parallax: 0.3"
-		class="motion-drift motion-parallax pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-tide-soft/60 blur-3xl"
+		class="motion-drift pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-tide-soft/60 blur-3xl"
 	></div>
 	<div
 		aria-hidden="true"
-		style="--parallax: -0.18"
-		class="motion-drift-slow motion-parallax pointer-events-none absolute top-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-sage-light/90 blur-3xl"
+		class="motion-drift-slow pointer-events-none absolute top-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-sage-light/90 blur-3xl"
 	></div>
 
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
