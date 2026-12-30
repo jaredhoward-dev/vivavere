@@ -22,7 +22,7 @@ export function plainText(rich: RichText): string {
 
 export const site = {
 	name: 'Viva Vere',
-	descriptor: 'Nutrition & Wellness',
+	descriptor: 'Nutrition & Wellness Coaching',
 	tagline: 'Living in Complete Alignment',
 	/** Production origin, used for canonical links, Open Graph and the sitemap. */
 	url: 'https://vivavere.com',

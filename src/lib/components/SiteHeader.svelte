@@ -58,7 +58,7 @@
 						class="font-serif text-2xl font-bold tracking-tight text-charcoal block leading-none"
 						>{site.name}</span
 					>
-					<span class="text-[11px] uppercase tracking-[0.2em] text-sage-dark font-semibold whitespace-nowrap"
+					<span class="text-[10px] sm:text-[11px] uppercase tracking-[0.12em] xl:tracking-[0.2em] text-sage-dark font-semibold whitespace-nowrap"
 						>{site.descriptor}</span
 					>
 				</span>
@@ -66,7 +66,7 @@
 
 			<nav
 				aria-label="Primary"
-				class="hidden lg:flex items-center space-x-8 text-sm font-medium text-charcoal/80"
+				class="hidden lg:flex items-center space-x-6 xl:space-x-8 text-sm font-medium text-charcoal/80"
 			>
 				{#each nav as link (link.href)}
 					<a
