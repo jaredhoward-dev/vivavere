@@ -169,7 +169,7 @@ describe('clientConfirmation', () => {
 				'',
 				'Warmly,',
 				'Viva Vere',
-				'Nutrition & Wellness',
+				'Nutrition & Wellness Coaching',
 				''
 			].join('\n')
 		);
