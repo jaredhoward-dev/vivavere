@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { reveal } from '#lib/motion.ts';
 	// The hero: headline, the two calls to action and trust pillars on the left;
 	// the botanical card with the quick-glance rows on the right. Holds the
 	// page's only <h1>.
@@ -26,7 +27,7 @@
 	};
 
 	const primaryClass =
-		'w-full sm:w-auto px-8 py-4 rounded-full bg-sage-dark hover:bg-sage-deep text-white font-semibold text-sm tracking-wide shadow-card hover:-translate-y-0.5 transition-all duration-200 text-center';
+		'motion-shine w-full sm:w-auto px-8 py-4 rounded-full bg-sage-dark hover:bg-sage-deep text-white font-semibold text-sm tracking-wide shadow-card hover:-translate-y-0.5 transition-all duration-200 text-center';
 	const secondaryClass =
 		'w-full sm:w-auto px-8 py-4 rounded-full bg-tide-light hover:bg-tide-soft text-charcoal font-semibold text-sm tracking-wide border border-tide/30 transition-all duration-200 flex items-center justify-center gap-2';
 </script>
@@ -70,17 +71,20 @@
 <section class="relative overflow-hidden pt-10 pb-20 lg:pt-16 lg:pb-28">
 	<div
 		aria-hidden="true"
-		class="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-tide-soft/60 blur-3xl"
+		style="--parallax: 0.3"
+		class="motion-drift motion-parallax pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-tide-soft/60 blur-3xl"
 	></div>
 	<div
 		aria-hidden="true"
-		class="pointer-events-none absolute top-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-sage-light/90 blur-3xl"
+		style="--parallax: -0.18"
+		class="motion-drift-slow motion-parallax pointer-events-none absolute top-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-sage-light/90 blur-3xl"
 	></div>
 
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
 		<div class="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
 			<div class="lg:col-span-7 text-center lg:text-left">
 				<p
+					use:reveal={0}
 					class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-tide-light border border-tide-soft text-tide-deep text-xs font-semibold tracking-wider uppercase mb-6"
 				>
 					<svg
@@ -100,6 +104,7 @@
 				</p>
 
 				<h1
+					use:reveal={1}
 					class="font-serif text-4xl sm:text-5xl lg:text-6xl font-semibold text-charcoal leading-[1.12] tracking-tight mb-6"
 				>
 					{hero.headline.before}<span class="italic text-sage-dark">{hero.headline.italic}</span
@@ -107,12 +112,14 @@
 				</h1>
 
 				<p
+					use:reveal={2}
 					class="text-base sm:text-lg text-charcoal/75 max-w-2xl mx-auto lg:mx-0 leading-relaxed mb-8"
 				>
 					{hero.body}
 				</p>
 
 				<div
+					use:reveal={3}
 					class="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 mb-10"
 				>
 					{@render action(hero.primaryCta, primaryClass, false)}
@@ -120,6 +127,7 @@
 				</div>
 
 				<dl
+					use:reveal={4}
 					class="grid grid-cols-3 gap-4 pt-6 border-t border-sage-light max-w-xl mx-auto lg:mx-0"
 				>
 					{#each hero.trustPillars as pillar (pillar.label)}
@@ -133,8 +141,8 @@
 				</dl>
 			</div>
 
-			<div class="lg:col-span-5 relative">
-				<div class="relative mx-auto max-w-md lg:max-w-none">
+			<div use:reveal={2} class="lg:col-span-5 relative">
+				<div class="motion-float relative mx-auto max-w-md lg:max-w-none">
 					<div
 						aria-hidden="true"
 						class="absolute -inset-3 bg-gradient-to-tr from-tide-soft via-tide-light to-sage-light rounded-[2.5rem] rotate-2"
@@ -155,16 +163,18 @@
 								focusable="false"
 							>
 								<!-- Sun and moon discs -->
-								<circle cx="235" cy="52" r="34" fill="#D8E8EE" fill-opacity="0.75" />
+								<circle class="motion-pulse" cx="235" cy="52" r="34" fill="#D8E8EE" fill-opacity="0.75" />
 								<circle cx="95" cy="115" r="48" fill="#EBF0EC" />
 								<!-- Tide waves -->
 								<path
+									class="motion-wave"
 									d="M20 140C65 120 110 155 160 135C210 115 255 145 300 128"
 									stroke="#6B9AC4"
 									stroke-width="2.5"
 									stroke-linecap="round"
 								/>
 								<path
+									class="motion-wave-slow"
 									d="M35 156C80 138 125 168 175 150C220 134 260 156 290 144"
 									stroke="#6B9AC4"
 									stroke-width="1.5"
@@ -179,14 +189,15 @@
 									stroke-linecap="round"
 								/>
 								<!-- Leaves -->
-								<path d="M148 92C132 82 126 66 134 54C146 60 153 75 148 92Z" fill="#7C9082" />
+								<path class="motion-leaf" d="M148 92C132 82 126 66 134 54C146 60 153 75 148 92Z" fill="#7C9082" />
 								<path
+									class="motion-leaf"
 									d="M174 68C158 58 154 42 162 31C174 37 179 52 174 68Z"
 									fill="#7C9082"
 									fill-opacity="0.8"
 								/>
-								<path d="M138 104C156 102 172 110 176 122C162 125 147 118 138 104Z" fill="#5F7464" />
-								<path d="M166 78C184 76 199 84 203 96C189 99 175 92 166 78Z" fill="#7C9082" />
+								<path class="motion-leaf" d="M138 104C156 102 172 110 176 122C162 125 147 118 138 104Z" fill="#5F7464" />
+								<path class="motion-leaf" d="M166 78C184 76 199 84 203 96C189 99 175 92 166 78Z" fill="#7C9082" />
 								<!-- Berries -->
 								<circle cx="195" cy="48" r="4" fill="#6B9AC4" />
 								<circle cx="122" cy="116" r="3.5" fill="#6B9AC4" fill-opacity="0.8" />

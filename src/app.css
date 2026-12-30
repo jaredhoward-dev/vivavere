@@ -77,3 +77,164 @@
 		transition-duration: 0.01ms !important;
 	}
 }
+
+/* ---------- Motion (src/lib/motion.ts) ----------
+   Three levels, set on <html data-motion>. Gentle: sections and cards fade up
+   as they scroll into view. Lively adds slow ambient motion (the hero's
+   background shapes, illustration and card) and hover lifts. Bold adds
+   parallax, a deeper entrance, the retreat timeline drawing itself and a sheen
+   on the main button. Nothing starts hidden unless `motion-ready` is set, which
+   the script skips when reduced motion is asked for. */
+html.motion-ready [data-reveal] {
+	transition:
+		opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+		transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+		filter 0.8s ease-out;
+	transition-delay: calc(var(--reveal-i, 0) * 110ms);
+}
+html.motion-ready [data-reveal]:not(.is-in) {
+	opacity: 0;
+	transform: translateY(28px);
+}
+html.motion-ready[data-motion='bold'] [data-reveal]:not(.is-in) {
+	transform: translateY(56px) scale(0.96);
+	filter: blur(6px);
+}
+
+/* Lively and bold: ambient motion. */
+html.motion-ready:is([data-motion='lively'], [data-motion='bold']) {
+	.motion-drift {
+		animation: vv-drift 16s ease-in-out infinite alternate;
+	}
+	.motion-drift-slow {
+		animation: vv-drift 22s ease-in-out -6s infinite alternate-reverse;
+	}
+	.motion-float {
+		animation: vv-float 7s ease-in-out infinite;
+	}
+	.motion-wave {
+		animation: vv-wave 6s ease-in-out infinite alternate;
+	}
+	.motion-wave-slow {
+		animation: vv-wave 9s ease-in-out -3s infinite alternate-reverse;
+	}
+	.motion-leaf {
+		transform-box: fill-box;
+		transform-origin: 0% 100%;
+		animation: vv-sway 5s ease-in-out infinite alternate;
+	}
+	.motion-leaf:nth-of-type(2n) {
+		animation-duration: 6.5s;
+		animation-delay: -2s;
+	}
+	.motion-pulse {
+		transform-box: fill-box;
+		transform-origin: center;
+		animation: vv-pulse 5s ease-in-out infinite;
+	}
+	.motion-lift {
+		transition:
+			transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+			box-shadow 0.35s ease,
+			border-color 0.3s ease;
+	}
+	.motion-lift:hover {
+		transform: translateY(-6px);
+		box-shadow: var(--shadow-card);
+	}
+	.motion-lift:hover .motion-icon {
+		animation: vv-bob 0.9s ease-in-out;
+	}
+}
+
+/* Bold only. */
+html.motion-ready[data-motion='bold'] {
+	.motion-parallax {
+		translate: 0 calc(var(--scroll-y, 0) * var(--parallax, 0.2) * 1px);
+	}
+	.motion-timeline::before {
+		transform-origin: top;
+		transform: scaleY(0);
+		transition: transform 1.8s cubic-bezier(0.4, 0, 0.2, 1) 0.3s;
+	}
+	.motion-timeline.is-in::before {
+		transform: scaleY(1);
+	}
+	.motion-shine {
+		position: relative;
+		overflow: hidden;
+	}
+	.motion-shine::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
+		transform: translateX(-120%);
+		animation: vv-shine 4.5s ease-in-out 1.5s infinite;
+		pointer-events: none;
+	}
+}
+
+@keyframes vv-drift {
+	from {
+		transform: translate(0, 0) scale(1);
+	}
+	to {
+		transform: translate(60px, 40px) scale(1.15);
+	}
+}
+@keyframes vv-float {
+	0%,
+	100% {
+		transform: translateY(0);
+	}
+	50% {
+		transform: translateY(-10px);
+	}
+}
+@keyframes vv-wave {
+	from {
+		transform: translateX(-10px);
+	}
+	to {
+		transform: translateX(10px);
+	}
+}
+@keyframes vv-sway {
+	from {
+		transform: rotate(-5deg);
+	}
+	to {
+		transform: rotate(5deg);
+	}
+}
+@keyframes vv-pulse {
+	0%,
+	100% {
+		transform: scale(1);
+	}
+	50% {
+		transform: scale(1.08);
+	}
+}
+@keyframes vv-bob {
+	0%,
+	100% {
+		transform: translateY(0) rotate(0);
+	}
+	40% {
+		transform: translateY(-5px) rotate(-6deg);
+	}
+	70% {
+		transform: translateY(1px) rotate(3deg);
+	}
+}
+@keyframes vv-shine {
+	0% {
+		transform: translateX(-120%);
+	}
+	40%,
+	100% {
+		transform: translateX(120%);
+	}
+}

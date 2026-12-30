@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { reveal as revealOnScroll } from '#lib/motion.ts';
 	import { tick } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { booking } from '#lib/booking.svelte.ts';
@@ -67,6 +68,7 @@
 <section id={sectionIds.retreat} aria-labelledby={headingId} class="pb-24 scroll-mt-6">
 	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 		<div
+			use:revealOnScroll
 			hidden={!visible}
 			class="rounded-5xl bg-linear-to-br from-tide-light via-white to-sage-light border border-tide-soft shadow-soft overflow-hidden"
 		>
@@ -146,7 +148,8 @@
 					</h3>
 
 					<ol
-						class="space-y-6 relative before:absolute before:inset-y-2 before:left-4 before:w-0.5 before:bg-linear-to-b before:from-tide before:via-sage before:to-tide-dark"
+						use:revealOnScroll={2}
+						class="motion-timeline space-y-6 relative before:absolute before:inset-y-2 before:left-4 before:w-0.5 before:bg-linear-to-b before:from-tide before:via-sage before:to-tide-dark"
 					>
 						{#each retreat.timeline as entry (entry.time)}
 							{@const tone = tones[entry.tone]}

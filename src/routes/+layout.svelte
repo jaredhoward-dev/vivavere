@@ -11,7 +11,10 @@
 	import '@fontsource/plus-jakarta-sans/latin-600.css';
 	import '@fontsource/plus-jakarta-sans/latin-700.css';
 	import '../app.css';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import MotionPreview from '#lib/components/MotionPreview.svelte';
+	import { applyMotion, defaultMotion, startParallax } from '#lib/motion.ts';
 	import AnnouncementBar from '#lib/components/AnnouncementBar.svelte';
 	import BookingModal from '#lib/components/BookingModal.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
@@ -27,6 +30,14 @@
 	// own to point at.
 	const isError = $derived(page.error !== null);
 	const ogImage = site.url + site.ogImage;
+	const dev = import.meta.env.DEV;
+
+	// Under `pnpm dev` the switcher sets the level; a built site uses the default.
+	onMount(() => {
+		if (dev) return;
+		applyMotion(defaultMotion);
+		if (defaultMotion === 'bold') return startParallax();
+	});
 </script>
 
 <svelte:head>
@@ -71,3 +82,4 @@
 
 <SiteFooter />
 <BookingModal />
+{#if dev}<MotionPreview />{/if}
