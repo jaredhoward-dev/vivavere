@@ -62,8 +62,8 @@ describe('legal pages', () => {
 	}
 
 	it('site.ts carries the last-updated date, the same day in both forms', () => {
-		expect(legal.updated).toBe('December 25, 2026');
-		expect(legal.updatedIso).toBe('2026-12-25');
+		expect(legal.updated).toBe('December 30, 2026');
+		expect(legal.updatedIso).toBe('2026-12-30');
 		const shown = new Date(`${legal.updatedIso}T00:00:00Z`).toLocaleDateString('en-US', {
 			year: 'numeric',
 			month: 'long',
@@ -112,7 +112,7 @@ describe('legal pages', () => {
 			'Amazon Web Services',
 			'CloudFront',
 			'IP address',
-			'Linktree',
+			'Setmore',
 			'I do not sell your information or share it for advertising',
 			'not a healthcare provider',
 			'do not email me medical records',

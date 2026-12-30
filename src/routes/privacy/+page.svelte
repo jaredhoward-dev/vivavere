@@ -129,9 +129,9 @@
 
 	<h2>Booking links</h2>
 	<p>
-		The link for picking a time takes you away from this site to Linktree, and from there to the
-		scheduling tool it links to. Those are separate companies with their own privacy policies, and
-		what you enter there is handled under their terms, not this page.
+		The link for picking a time takes you away from this site to Setmore, the scheduling service I
+		use. It is a separate company with its own privacy policy, and what you enter there is handled
+		under its terms, not this page.
 	</p>
 
 	<h2>How I use what you send me</h2>
