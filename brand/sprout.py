@@ -36,8 +36,8 @@ def bunch(seed, n, base, spread, hmin, hmax, scale):
         d = f'M{sx:.1f} {by}C{c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {tx:.1f} {ty:.1f}'
         w = (2.6 + depth * 1.2) * scale
         dark = depth < .35
-        s = (f'<path d="{d}" stroke="{"#9DB37A" if dark else "#B9CB92"}" stroke-width="{w+1.2:.2f}" stroke-linecap="round"/>'
-             f'<path d="{d}" stroke="{"#C9D6A8" if dark else "#EEF2D8"}" stroke-width="{w:.2f}" stroke-linecap="round"/>')
+        s = (f'<path d="{d}" stroke="{"#6F8A55" if dark else "#7E9A62"}" stroke-width="{w+1.2:.2f}" stroke-linecap="round"/>'
+             f'<path d="{d}" stroke="{"#A3B983" if dark else "#C2D3A0"}" stroke-width="{w:.2f}" stroke-linecap="round"/>')
         # direction at the tip, for the leaf pair
         tip = math.degrees(math.atan2(ty - c2[1], tx - c2[0]))
         spreadl = rnd.uniform(48, 72)
