@@ -49,16 +49,16 @@
 		<div class="flex justify-between items-center h-20">
 			<a href="/" onclick={closeMenu} class={['flex items-center gap-3 group rounded-2xl', focusRing]}>
 				<span
-					class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sage-light to-tide-soft flex items-center justify-center border border-sage/20 shadow-sm group-hover:scale-105 transition-transform"
+					class="w-12 h-12 rounded-2xl bg-tide-soft flex items-center justify-center border border-tide/20 shadow-sm group-hover:scale-105 transition-transform"
 				>
-					<Emblem class="w-6 h-6" />
+					<Emblem class="w-11 h-11" />
 				</span>
 				<span>
 					<span
 						class="font-serif text-2xl font-bold tracking-tight text-charcoal block leading-none"
 						>{site.name}</span
 					>
-					<span class="text-[11px] uppercase tracking-[0.2em] text-sage-dark font-semibold whitespace-nowrap"
+					<span class="text-[10px] sm:text-[11px] uppercase tracking-[0.12em] xl:tracking-[0.2em] text-sage-dark font-semibold whitespace-nowrap"
 						>{site.descriptor}</span
 					>
 				</span>
@@ -66,7 +66,7 @@
 
 			<nav
 				aria-label="Primary"
-				class="hidden lg:flex items-center space-x-8 text-sm font-medium text-charcoal/80"
+				class="hidden lg:flex items-center space-x-6 xl:space-x-8 text-sm font-medium text-charcoal/80"
 			>
 				{#each nav as link (link.href)}
 					<a

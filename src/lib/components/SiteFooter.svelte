@@ -25,8 +25,8 @@
 			     3/12 is wide enough for the email and the hours on one line each. -->
 			<div class="md:col-span-4 lg:col-span-5">
 				<div class="flex items-center gap-3 mb-4">
-					<span class="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center">
-						<Emblem class="w-5 h-5" tone="light" />
+					<span class="w-11 h-11 rounded-2xl bg-tide-soft flex items-center justify-center">
+						<Emblem class="w-10 h-10" />
 					</span>
 					<span class="font-serif text-2xl font-bold text-white">{site.name}</span>
 				</div>
