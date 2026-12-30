@@ -239,16 +239,32 @@
 											stroke-width="2.5"
 											stroke-linecap="round"
 										/>
-										<!-- Leaves -->
-										<path class="motion-leaf" d="M148 92C132 82 126 66 134 54C146 60 153 75 148 92Z" fill="#7C9082" />
-										<path
-											class="motion-leaf"
-											d="M174 68C158 58 154 42 162 31C174 37 179 52 174 68Z"
-											fill="#7C9082"
-											fill-opacity="0.8"
-										/>
-										<path class="motion-leaf" d="M138 104C156 102 172 110 176 122C162 125 147 118 138 104Z" fill="#5F7464" />
-										<path class="motion-leaf" d="M166 78C184 76 199 84 203 96C189 99 175 92 166 78Z" fill="#7C9082" />
+										<!-- Leaves: each <g> puts a leaf's base on the branch (points on its
+										     curve at t = .2, .35, .55, .75), so the sway pivots there -->
+										<g transform="translate(121 117) rotate(12) scale(1.15)">
+											<g class="motion-leaf">
+												<path d="M0 0C6 -8 17 -10 26 -5C29 -3 29 1 26 3C17 7 6 6 0 0Z" fill="#5F7464" />
+												<path d="M1 0C9 -1 17 -1.5 25 -1" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.8" stroke-linecap="round" />
+											</g>
+										</g>
+										<g transform="translate(132 99) rotate(-142) scale(1.1)">
+											<g class="motion-leaf">
+												<path d="M0 0C6 -8 17 -10 26 -5C29 -3 29 1 26 3C17 7 6 6 0 0Z" fill="#7C9082" />
+												<path d="M1 0C9 -1 17 -1.5 25 -1" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.8" stroke-linecap="round" />
+											</g>
+										</g>
+										<g transform="translate(150 78) rotate(-8) scale(1.05)">
+											<g class="motion-leaf">
+												<path d="M0 0C6 -8 17 -10 26 -5C29 -3 29 1 26 3C17 7 6 6 0 0Z" fill="#7C9082" />
+												<path d="M1 0C9 -1 17 -1.5 25 -1" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.8" stroke-linecap="round" />
+											</g>
+										</g>
+										<g transform="translate(171 58) rotate(-128) scale(0.9)">
+											<g class="motion-leaf">
+												<path d="M0 0C6 -8 17 -10 26 -5C29 -3 29 1 26 3C17 7 6 6 0 0Z" fill="#7C9082" fill-opacity="0.85" />
+												<path d="M1 0C9 -1 17 -1.5 25 -1" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.8" stroke-linecap="round" />
+											</g>
+										</g>
 										<!-- Berry -->
 										<circle cx="122" cy="116" r="3.5" fill="#6B9AC4" fill-opacity="0.8" />
 										<!-- The flower at the tip: opens, then nods in the wind -->

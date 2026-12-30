@@ -113,11 +113,13 @@ html.motion-ready {
 		animation: vv-wave 5s ease-in-out -2s infinite alternate-reverse;
 	}
 	.motion-leaf {
+		/* A leaf's base is its local origin: the left edge, just under the
+		   middle of its box (Hero.svelte draws each one so). */
 		transform-box: fill-box;
-		transform-origin: 0% 100%;
+		transform-origin: 0% 59%;
 		animation: vv-sway 2.4s ease-in-out infinite alternate;
 	}
-	.motion-leaf:nth-of-type(2n) {
+	g:nth-of-type(2n) > .motion-leaf {
 		animation-duration: 3.1s;
 		animation-delay: -2s;
 	}
@@ -253,10 +255,10 @@ html.motion-ready {
 }
 @keyframes vv-sway {
 	from {
-		transform: rotate(-14deg);
+		transform: rotate(-9deg);
 	}
 	to {
-		transform: rotate(12deg);
+		transform: rotate(8deg);
 	}
 }
 @keyframes vv-pulse {
