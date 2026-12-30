@@ -27,7 +27,7 @@ export const site = {
 	/** Production origin, used for canonical links, Open Graph and the sitemap. */
 	url: 'https://vivavere.com',
 	email: 'contact@vivavere.com',
-	bookingUrl: 'https://linktr.ee/koanutritioncoaching',
+	bookingUrl: 'https://vivavere.setmore.com/services/2fae3875-84d8-46c6-9bd8-489cb43aaace',
 	location: 'Mechanicsville & online',
 	hours: 'Mon – Fri: 8:30 AM – 5:30 PM',
 	disclaimer:
@@ -230,7 +230,7 @@ export function getProgram(id: ProgramId): Program {
 
 /** Heading block and filter tabs above the program cards. */
 export const programsSection = {
-	eyebrow: 'Offerings & Investment',
+	eyebrow: 'Offers & Programs',
 	heading: 'Choose the support that fits your season.',
 	body: 'Transparent pricing and thoughtfully structured pathways—whether you want a single deep-dive consult, ongoing monthly inspiration, 3-month coaching, or an immersive retreat day.',
 	filters: [
@@ -253,7 +253,7 @@ export const announcement = {
 	before: 'Now enrolling for my next ',
 	/** The underlined part; opens the inquiry form on `programId`. */
 	linkLabel: 'Sun-Up to Sun-Down Wellness Retreat ($500)',
-	after: ' — Limited to 14 guests.',
+	after: ' — Saturday, May 22, 2027. Limited to 14 guests.',
 	programId: 'retreat'
 } as const satisfies { programId: ProgramId; [key: string]: string };
 
@@ -361,6 +361,9 @@ export interface TimelineEntry {
  */
 export const retreat = {
 	programId: 'retreat',
+	/** The next retreat's day, as shown and as YYYY-MM-DD for <time>. */
+	date: 'Saturday, May 22, 2027',
+	dateIso: '2027-05-22',
 	narrative: [
 		'Step away from the noise of daily life for a restorative, full-day sanctuary from sunrise to sunset. Spend the day ',
 		{ strong: 'learning, implementing, and participating in hands-on workshops' },
@@ -701,9 +704,9 @@ interface LegalPageCopy {
  */
 export const legal = {
 	/** Date shown to the reader. Change it whenever either page's text changes. */
-	updated: 'December 25, 2026',
+	updated: 'December 30, 2026',
 	/** The same date as YYYY-MM-DD, for the <time> element. */
-	updatedIso: '2026-12-25',
+	updatedIso: '2026-12-30',
 	privacy: {
 		title: 'Privacy',
 		description: `What the ${site.name} website does and does not collect: no cookies, no analytics and no trackers. The booking form sends your request to me by email, and the site keeps no database of requests.`

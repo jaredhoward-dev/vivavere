@@ -77,7 +77,9 @@ describe('nav', () => {
 describe('site', () => {
 	it('carries only the public contact details', () => {
 		expect(site.email).toBe('contact@vivavere.com');
-		expect(site.bookingUrl).toBe('https://linktr.ee/koanutritioncoaching');
+		expect(site.bookingUrl).toBe(
+			'https://vivavere.setmore.com/services/2fae3875-84d8-46c6-9bd8-489cb43aaace'
+		);
 		const addresses = allStrings.join('\n').match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? [];
 		// The form's placeholder is a reserved example.com address, not a real one.
 		expect(new Set(addresses)).toEqual(new Set(['contact@vivavere.com', 'you@example.com']));
