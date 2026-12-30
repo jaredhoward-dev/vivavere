@@ -53,7 +53,7 @@ def bunch(seed, n, base, spread, hmin, hmax, scale):
     return ''.join(back + front)
 
 marks = {
- 'sprout':  bunch(7, 19, (100, 184), 84, 92, 146, 1.0),
+ 'sprout':  bunch(3, 9, (100, 180), 70, 96, 132, 1.12),
 }
 for name, body in marks.items():
     (out / f'{name}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">' + DEFS + '<g transform="translate(100 104) scale(.9) translate(-100 -100)">' + body + '</g></svg>\n')
