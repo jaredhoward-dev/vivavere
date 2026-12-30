@@ -230,7 +230,7 @@ export function getProgram(id: ProgramId): Program {
 
 /** Heading block and filter tabs above the program cards. */
 export const programsSection = {
-	eyebrow: 'Offerings & Investment',
+	eyebrow: 'Offers & Programs',
 	heading: 'Choose the support that fits your season.',
 	body: 'Transparent pricing and thoughtfully structured pathways—whether you want a single deep-dive consult, ongoing monthly inspiration, 3-month coaching, or an immersive retreat day.',
 	filters: [
