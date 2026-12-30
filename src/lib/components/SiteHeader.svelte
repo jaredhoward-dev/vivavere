@@ -49,9 +49,9 @@
 		<div class="flex justify-between items-center h-20">
 			<a href="/" onclick={closeMenu} class={['flex items-center gap-3 group rounded-2xl', focusRing]}>
 				<span
-					class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sage-light to-tide-soft flex items-center justify-center border border-sage/20 shadow-sm group-hover:scale-105 transition-transform"
+					class="w-12 h-12 rounded-2xl bg-tide-soft flex items-center justify-center border border-tide/20 shadow-sm group-hover:scale-105 transition-transform"
 				>
-					<Emblem class="w-6 h-6" />
+					<Emblem class="w-11 h-11" />
 				</span>
 				<span>
 					<span
